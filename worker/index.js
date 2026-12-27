@@ -160,7 +160,9 @@ async function api(request, env) {
 
   if (path === "/api/conversations" && method === "GET") {
     const result = await env.DB.prepare(`
-      SELECT c.id, c.type, c.title, c.description, c.created_at, c.updated_at,
+      SELECT c.id, c.type, c.title, c.description, c.disappearing_seconds, c.created_at, c.updated_at,
+        COALESCE((SELECT archived FROM conversation_settings cs WHERE cs.conversation_id=c.id AND cs.user_id=?),0) AS archived,
+        (SELECT muted_until FROM conversation_settings cs WHERE cs.conversation_id=c.id AND cs.user_id=?) AS muted_until,
         (SELECT u.display_name FROM members m JOIN users u ON u.id=m.user_id
           WHERE m.conversation_id=c.id AND m.user_id != ? LIMIT 1) AS other_name,
         (SELECT u.username FROM members m JOIN users u ON u.id=m.user_id
@@ -173,7 +175,7 @@ async function api(request, env) {
         (SELECT COUNT(*) FROM messages msg WHERE msg.conversation_id=c.id AND msg.sender_id!=? AND msg.created_at>COALESCE((SELECT last_read_at FROM members WHERE conversation_id=c.id AND user_id=?),'1970-01-01T00:00:00Z')) AS unread_count
       FROM conversations c JOIN members mine ON mine.conversation_id=c.id
       WHERE mine.user_id=? ORDER BY COALESCE(last_message_at,c.updated_at) DESC
-    `).bind(user.id, user.id, user.id, user.id, user.id, user.id).all();
+    `).bind(user.id, user.id, user.id, user.id, user.id, user.id, user.id, user.id).all();
     return json({ conversations: result.results || [] });
   }
 
@@ -221,11 +223,14 @@ async function api(request, env) {
       r.body AS reply_body, ru.display_name AS reply_sender,
       (SELECT group_concat(emoji || ':' || n, '|') FROM (SELECT emoji,COUNT(*) AS n FROM message_reactions WHERE message_id=m.id GROUP BY emoji)) AS reaction_summary,
       (SELECT COUNT(*) FROM members other WHERE other.conversation_id=m.conversation_id AND other.user_id != m.sender_id AND other.last_read_at >= m.created_at) AS read_count,
-      (SELECT COUNT(*) FROM members other WHERE other.conversation_id=m.conversation_id AND other.user_id != m.sender_id) AS recipient_count
-      FROM messages m JOIN users u ON u.id=m.sender_id LEFT JOIN messages r ON r.id=m.reply_to_id LEFT JOIN users ru ON ru.id=r.sender_id WHERE m.conversation_id=?`;
+      (SELECT COUNT(*) FROM members other WHERE other.conversation_id=m.conversation_id AND other.user_id != m.sender_id) AS recipient_count,
+      EXISTS(SELECT 1 FROM starred_messages sm WHERE sm.message_id=m.id AND sm.user_id=?) AS is_starred
+      FROM messages m JOIN users u ON u.id=m.sender_id LEFT JOIN messages r ON r.id=m.reply_to_id LEFT JOIN users ru ON ru.id=r.sender_id WHERE m.conversation_id=? AND (m.expires_at IS NULL OR m.expires_at > ?)`;
+    const now = new Date().toISOString();
+    await env.DB.prepare("DELETE FROM messages WHERE conversation_id=? AND expires_at IS NOT NULL AND expires_at<=?").bind(conversationId,now).run();
     const result = before
-      ? await env.DB.prepare(select + " AND m.created_at < ? ORDER BY m.created_at DESC LIMIT ?").bind(conversationId, before, limit).all()
-      : await env.DB.prepare(select + " ORDER BY m.created_at DESC LIMIT ?").bind(conversationId, limit).all();
+      ? await env.DB.prepare(select + " AND m.created_at < ? ORDER BY m.created_at DESC LIMIT ?").bind(user.id, conversationId, now, before, limit).all()
+      : await env.DB.prepare(select + " ORDER BY m.created_at DESC LIMIT ?").bind(user.id, conversationId, now, limit).all();
     const messages=(result.results||[]).reverse();
     for(const item of messages){const files=await env.DB.prepare("SELECT id,filename,content_type,size_bytes FROM attachments WHERE message_id=?").bind(item.id).all();item.attachments=(files.results||[]).map(file=>({...file,url:"/api/attachments/"+file.id}));}
     return json({ messages });
@@ -239,14 +244,16 @@ async function api(request, env) {
     const text = String(data?.body || "").trim();
     if (!text || text.length > 10000) return fail("Messages must contain 1–10,000 characters.");
     const replyToId = data?.replyToId ? String(data.replyToId) : null;
+    const expiry=await env.DB.prepare("SELECT disappearing_seconds FROM conversations WHERE id=?").bind(conversationId).first();
+    const expiresAt=expiry?.disappearing_seconds?new Date(Date.now()+Number(expiry.disappearing_seconds)*1000).toISOString():null;
     let parent = null;
     if (replyToId) {
       parent = await env.DB.prepare("SELECT m.id,m.body,u.display_name FROM messages m JOIN users u ON u.id=m.sender_id WHERE m.id=? AND m.conversation_id=?").bind(replyToId,conversationId).first();
       if (!parent) return fail("The message you're replying to no longer exists.",404);
     }
-    const message = { id: id(), conversation_id: conversationId, sender_id: user.id, body: text, created_at: new Date().toISOString(), username: user.username, display_name: user.display_name, reply_to_id: replyToId, reply_body: parent?.body || null, reply_sender: parent?.display_name || null };
-    await env.DB.prepare("INSERT INTO messages (id,conversation_id,sender_id,body,created_at,reply_to_id) VALUES (?,?,?,?,?,?)")
-      .bind(message.id, conversationId, user.id, text, message.created_at, replyToId).run();
+    const message = { id: id(), conversation_id: conversationId, sender_id: user.id, body: text, created_at: new Date().toISOString(), username: user.username, display_name: user.display_name, reply_to_id: replyToId, expires_at: expiresAt, reply_body: parent?.body || null, reply_sender: parent?.display_name || null };
+    await env.DB.prepare("INSERT INTO messages (id,conversation_id,sender_id,body,created_at,reply_to_id,expires_at) VALUES (?,?,?,?,?,?,?)")
+      .bind(message.id, conversationId, user.id, text, message.created_at, replyToId, expiresAt).run();
     await env.DB.prepare("UPDATE conversations SET updated_at=? WHERE id=?").bind(message.created_at, conversationId).run();
     const recipients=await env.DB.prepare("SELECT user_id FROM members WHERE conversation_id=? AND user_id!=?").bind(conversationId,user.id).all();
     if(recipients.results?.length)await env.DB.batch(recipients.results.map(row=>env.DB.prepare("INSERT INTO notifications(id,user_id,conversation_id,actor_id,kind,payload) VALUES(?,?,?,?,?,?)").bind(id(),row.user_id,conversationId,user.id,"message",JSON.stringify({messageId:message.id,preview:text.slice(0,120)}))));
@@ -323,7 +330,7 @@ async function api(request, env) {
   if (attachmentUpload && method === "POST") {
     const conversationId=attachmentUpload[1];
     if (!(await member(env,conversationId,user.id))) return fail("Conversation not found.",404);
-    if (!env.MEDIA_BUCKET) return fail("R2 is not configured yet. Create a bucket and bind it as MEDIA_BUCKET in the Worker settings.",503);
+    
     const filename=String(request.headers.get("x-file-name")||"attachment").replace(/[\\/\\\\\x00-\x1f]/g,"_").slice(0,180);
     const contentType=String(request.headers.get("content-type")||"application/octet-stream").split(";")[0].toLowerCase();
     const allowed=/^(image\/(jpeg|png|gif|webp)|application\/pdf|text\/plain|application\/(zip|vnd\.openxmlformats-officedocument\.(wordprocessingml\.document|spreadsheetml\.sheet|presentationml\.presentation))|audio\/(webm|ogg|mpeg|mp4|wav|x-m4a))$/;
@@ -331,16 +338,16 @@ async function api(request, env) {
     const bytes=await request.arrayBuffer();
     if(!bytes.byteLength||bytes.byteLength>25*1024*1024)return fail("Files must be between 1 byte and 25 MB.",413);
     const attachmentId=id(),messageId=id(),createdAt=new Date().toISOString();
-    const key=conversationId+"/"+attachmentId;
-    await env.MEDIA_BUCKET.put(key,bytes,{httpMetadata:{contentType,contentDisposition:"attachment; filename=\""+filename.replace(/["\\]/g,"_")+"\""}});
+    const key="d1:"+attachmentId;
+    if(bytes.byteLength>48*1024)return fail("This no-card storage mode supports files up to 48 KB. Larger media needs object storage, which is not enabled.",413);
     const label=contentType.startsWith("audio/")?"Voice message":"Attachment: "+filename;
     try {
       await env.DB.batch([
         env.DB.prepare("INSERT INTO messages(id,conversation_id,sender_id,body,created_at) VALUES(?,?,?,?,?)").bind(messageId,conversationId,user.id,label,createdAt),
-        env.DB.prepare("INSERT INTO attachments(id,message_id,conversation_id,uploader_id,object_key,filename,content_type,size_bytes) VALUES(?,?,?,?,?,?,?,?)").bind(attachmentId,messageId,conversationId,user.id,key,filename,contentType,bytes.byteLength),
+        env.DB.prepare("INSERT INTO attachments(id,message_id,conversation_id,uploader_id,object_key,filename,content_type,size_bytes,data) VALUES(?,?,?,?,?,?,?,?,?)").bind(attachmentId,messageId,conversationId,user.id,key,filename,contentType,bytes.byteLength,new Uint8Array(bytes)),
         env.DB.prepare("UPDATE conversations SET updated_at=? WHERE id=?").bind(createdAt,conversationId)
       ]);
-    } catch(error) { await env.MEDIA_BUCKET.delete(key); throw error; }
+    } catch(error) { throw error; }
     const message={id:messageId,conversation_id:conversationId,sender_id:user.id,body:label,created_at:createdAt,username:user.username,display_name:user.display_name,attachments:[{id:attachmentId,filename,content_type:contentType,size_bytes:bytes.byteLength,url:"/api/attachments/"+attachmentId}]};
     const recipients=await env.DB.prepare("SELECT user_id FROM members WHERE conversation_id=? AND user_id!=?").bind(conversationId,user.id).all();
     if(recipients.results?.length)await env.DB.batch(recipients.results.map(row=>env.DB.prepare("INSERT INTO notifications(id,user_id,conversation_id,actor_id,kind,payload) VALUES(?,?,?,?,?,?)").bind(id(),row.user_id,conversationId,user.id,"attachment",JSON.stringify({messageId,preview:label}))));
@@ -349,12 +356,11 @@ async function api(request, env) {
   }
   const attachmentRoute=path.match(/^\/api\/attachments\/([^/]+)$/);
   if(attachmentRoute&&method==="GET"){
-    const item=await env.DB.prepare("SELECT object_key,filename,content_type,conversation_id FROM attachments WHERE id=?").bind(attachmentRoute[1]).first();
+    const item=await env.DB.prepare("SELECT data,filename,content_type,conversation_id FROM attachments WHERE id=?").bind(attachmentRoute[1]).first();
     if(!item||!(await member(env,item.conversation_id,user.id)))return fail("Attachment not found.",404);
-    if(!env.MEDIA_BUCKET)return fail("Media storage is unavailable.",503);
-    const object=await env.MEDIA_BUCKET.get(item.object_key);if(!object)return fail("Attachment is missing from storage.",404);
-    const headers=new Headers();object.writeHttpMetadata(headers);headers.set("content-type",item.content_type);headers.set("content-disposition","inline; filename=\""+item.filename.replace(/["\\]/g,"_")+"\"");headers.set("cache-control","private, max-age=3600");headers.set("x-content-type-options","nosniff");
-    return new Response(object.body,{headers});
+    if(!item.data)return fail("Attachment data is unavailable.",404);
+    const headers=new Headers();headers.set("content-type",item.content_type);headers.set("content-disposition","inline; filename=\""+item.filename.replace(/["\\]/g,"_")+"\"");headers.set("cache-control","private, no-store");headers.set("x-content-type-options","nosniff");
+    return new Response(item.data,{headers});
   }
 
   // ---- Milestone 2: pins and unread notifications ----
@@ -446,6 +452,33 @@ async function api(request, env) {
     await roomBroadcast(env,cid,{type:"group_updated"});return json({ok:true});
   }
 
+
+  // Per-user chat controls: archive, mute and disappearing-message duration.
+  const settingsRoute=path.match(/^\/api\/conversations\/([^/]+)\/settings$/);
+  if(settingsRoute&&method==="PATCH"){
+    const cid=settingsRoute[1];if(!(await member(env,cid,user.id)))return fail("Conversation not found.",404);
+    const data=await body(request),seconds=Number(data?.disappearingSeconds??0);
+    if(![0,86400,604800,7776000].includes(seconds))return fail("Choose off, 24 hours, 7 days or 90 days.");
+    const archived=data?.archived?1:0,mutedUntil=data?.mutedUntil?String(data.mutedUntil):null;
+    await env.DB.batch([
+      env.DB.prepare("UPDATE conversations SET disappearing_seconds=? WHERE id=?").bind(seconds,cid),
+      env.DB.prepare("INSERT INTO conversation_settings(user_id,conversation_id,archived,muted_until) VALUES(?,?,?,?) ON CONFLICT(user_id,conversation_id) DO UPDATE SET archived=excluded.archived,muted_until=excluded.muted_until").bind(user.id,cid,archived,mutedUntil)
+    ]);
+    await roomBroadcast(env,cid,{type:"chat_settings_updated"});
+    return json({ok:true,archived,muted_until:mutedUntil,disappearing_seconds:seconds});
+  }
+  if(path==="/api/starred"&&method==="GET"){
+    const rows=await env.DB.prepare("SELECT m.id,m.body,m.created_at,m.conversation_id,c.type,c.title,u.display_name FROM starred_messages s JOIN messages m ON m.id=s.message_id JOIN conversations c ON c.id=m.conversation_id JOIN users u ON u.id=m.sender_id JOIN members mine ON mine.conversation_id=c.id AND mine.user_id=? WHERE s.user_id=? AND (m.expires_at IS NULL OR m.expires_at>?) ORDER BY s.created_at DESC LIMIT 100").bind(user.id,user.id,new Date().toISOString()).all();
+    return json({messages:rows.results||[]});
+  }
+  const starRoute=path.match(/^\/api\/messages\/([^/]+)\/star$/);
+  if(starRoute&&(method==="POST"||method==="DELETE")){
+    const mid=starRoute[1],msg=await env.DB.prepare("SELECT id,conversation_id FROM messages WHERE id=?").bind(mid).first();
+    if(!msg||!(await member(env,msg.conversation_id,user.id)))return fail("Message not found.",404);
+    if(method==="POST")await env.DB.prepare("INSERT OR IGNORE INTO starred_messages(user_id,message_id) VALUES(?,?)").bind(user.id,mid).run();
+    else await env.DB.prepare("DELETE FROM starred_messages WHERE user_id=? AND message_id=?").bind(user.id,mid).run();
+    return json({ok:true,starred:method==="POST"});
+  }
   if (path === "/api/ws" && method === "GET") {
     const conversationId = url.searchParams.get("conversationId") || "";
     if (!conversationId || !(await member(env, conversationId, user.id))) return fail("Conversation not found.", 404);
