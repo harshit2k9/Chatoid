@@ -246,6 +246,8 @@
   }
   async function notifyIncoming(message){
     if(!("Notification" in window)||Notification.permission!=="granted"||document.visibilityState==="visible")return;
+    const chat=state.conversations.find(item=>item.id===message.conversation_id);
+    if(chat?.muted_until&&new Date(chat.muted_until)>new Date())return;
     try{const prefs=await api("/notification-preferences");if(prefs.preferences.browser)new Notification(message.display_name||"New message",{body:message.body,tag:message.id});}catch{}
   }
   async function loadGroupManagement(){
