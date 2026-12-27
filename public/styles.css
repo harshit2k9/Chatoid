@@ -215,3 +215,21 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px soli
 :root[data-theme="light"] .eyebrow{color:#128b58}
 :root[data-theme="light"] .auth-shell:before{background:radial-gradient(circle,rgba(33,190,130,.12),transparent 68%)}
 :root[data-theme="light"] .auth-shell:after{background:radial-gradient(circle,rgba(19,128,95,.08),transparent 68%)}
+
+/* Milestone 4: media, voice, pinned messages, unread badges and admin tools */
+.unread-count{display:inline-flex;align-items:center;justify-content:center;min-width:19px;height:19px;padding:0 6px;border-radius:99px;background:var(--green);color:#062219;font-size:10px;font-weight:850}
+.attachment-card{display:block;max-width:260px;margin:8px 0;padding:8px 10px;border:1px solid var(--line);border-radius:11px;background:var(--surface-2);color:var(--text);text-decoration:none;font-size:11px;overflow:hidden}
+.attachment-card img{display:block;max-width:100%;max-height:220px;object-fit:contain;border-radius:7px}
+.message-body a{color:var(--green);text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere}
+.pinned-strip{padding:9px 16px;background:var(--surface-2);border-bottom:1px solid var(--line);font-size:11px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.notification-badge{position:absolute;top:-4px;right:-4px;min-width:16px;height:16px;padding:0 4px;border-radius:20px;background:#e34b57;color:#fff;font-size:9px;line-height:16px;font-weight:800}
+#notification-toggle{position:relative}
+.recording{background:#a72e3a!important;color:white!important;animation:recordpulse 1s infinite}
+@keyframes recordpulse{50%{opacity:.55}}
+.composer{gap:7px}
+.composer .icon-btn{flex:0 0 38px}
+#group-members-list .person-row button{font-size:10px;padding:7px 9px}
+#group-add-results button{margin:3px}
+:root[data-theme="light"] .attachment-card{background:#f2f8f4;border-color:#d8e9de;color:#173629}
+:root[data-theme="light"] .pinned-strip{background:#e9f5ed;color:#174a34}
+:root[data-theme="light"] .unread-count{background:#168c59;color:#fff}
