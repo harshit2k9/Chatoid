@@ -252,6 +252,7 @@ async function api(request, env) {
     const headers = new Headers(request.headers);
     headers.set("x-chatoid-user", user.id);
     headers.set("x-chatoid-username", user.username);
+    headers.set("x-chatoid-display-name", user.display_name);
     return stub.fetch(new Request("https://room/connect", { headers, method: "GET" }));
   }
 
