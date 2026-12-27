@@ -51,7 +51,7 @@
     const rows=state.conversations.filter(c=>conversationName(c).toLowerCase().includes(query)||(c.other_username||"").toLowerCase().includes(query));
     $("threads").innerHTML=rows.map(c=>{
       const name=conversationName(c), preview=c.last_message|| (c.type==="group"?"Group conversation":"Start a conversation");
-      return '<div class="thread '+(state.active?.id===c.id?'selected':'')+'" data-id="'+c.id+'"><div class="avatar">'+initials(name)+'</div><div class="thread-copy"><b>'+escapeHTML(name)+'</b><small>'+escapeHTML(preview)+'</small></div>'+(unread?'<span class="unread-count">'+unread+'</span>':'<span class="thread-meta">')'+(c.type==="group"?c.member_count+" members":"")+'</span></div>';
+      return '<div class="thread '+(state.active?.id===c.id?'selected':'')+'" data-id="'+c.id+'"><div class="avatar">'+initials(name)+'</div><div class="thread-copy"><b>'+escapeHTML(name)+'</b><small>'+escapeHTML(preview)+'</small></div><span class="thread-meta">'+(c.type==="group"?c.member_count+" members":"")+'</span>'+(unread?'<span class="unread-count">'+unread+'</span>':'')+'</div>';
     }).join("")||'<p class="empty-list">No conversations here yet.<br>Start a new chat to say hello.</p>';
   }
   function escapeHTML(value){return String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
