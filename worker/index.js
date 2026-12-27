@@ -309,7 +309,10 @@ async function api(request, env) {
       if(/no such column: is_forwarded/i.test(String(error?.message||"")))return fail("Database update required: apply migration 0002_message_features.sql before forwarding.",503);
       return fail("The message could not be forwarded. Please try again.",500);
     }
-    const newMessage={id:newId,conversation_id:targetId,sender_id:user.id,body:source.body,created_at:createdAt,username:user.username,display_name:user.display_name,forwarded:true,is_forwarded:1};
+    const targetExpiry=await env.DB.prepare("SELECT disappearing_seconds FROM conversations WHERE id=?").bind(targetId).first();
+    const targetExpiresAt=targetExpiry?.disappearing_seconds?new Date(Date.now()+Number(targetExpiry.disappearing_seconds)*1000).toISOString():null;
+    await env.DB.prepare("UPDATE messages SET expires_at=? WHERE id=?").bind(targetExpiresAt,newId).run();
+    const newMessage={id:newId,conversation_id:targetId,sender_id:user.id,body:source.body,created_at:createdAt,expires_at:targetExpiresAt,username:user.username,display_name:user.display_name,forwarded:true,is_forwarded:1};
     await roomBroadcast(env,targetId,{type:"message",message:newMessage});
     return json({message:newMessage},201);
   }
@@ -338,12 +341,14 @@ async function api(request, env) {
     const bytes=await request.arrayBuffer();
     if(!bytes.byteLength||bytes.byteLength>25*1024*1024)return fail("Files must be between 1 byte and 25 MB.",413);
     const attachmentId=id(),messageId=id(),createdAt=new Date().toISOString();
+    const expiry=await env.DB.prepare("SELECT disappearing_seconds FROM conversations WHERE id=?").bind(conversationId).first();
+    const expiresAt=expiry?.disappearing_seconds?new Date(Date.now()+Number(expiry.disappearing_seconds)*1000).toISOString():null;
     const key="d1:"+attachmentId;
     if(bytes.byteLength>48*1024)return fail("This no-card storage mode supports files up to 48 KB. Larger media needs object storage, which is not enabled.",413);
     const label=contentType.startsWith("audio/")?"Voice message":"Attachment: "+filename;
     try {
       await env.DB.batch([
-        env.DB.prepare("INSERT INTO messages(id,conversation_id,sender_id,body,created_at) VALUES(?,?,?,?,?)").bind(messageId,conversationId,user.id,label,createdAt),
+        env.DB.prepare("INSERT INTO messages(id,conversation_id,sender_id,body,created_at,expires_at) VALUES(?,?,?,?,?,?)").bind(messageId,conversationId,user.id,label,createdAt,expiresAt),
         env.DB.prepare("INSERT INTO attachments(id,message_id,conversation_id,uploader_id,object_key,filename,content_type,size_bytes,data) VALUES(?,?,?,?,?,?,?,?,?)").bind(attachmentId,messageId,conversationId,user.id,key,filename,contentType,bytes.byteLength,new Uint8Array(bytes)),
         env.DB.prepare("UPDATE conversations SET updated_at=? WHERE id=?").bind(createdAt,conversationId)
       ]);
