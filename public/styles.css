@@ -240,3 +240,13 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px soli
 .setting-note{font-size:10px!important;line-height:1.5;color:var(--muted)!important;margin-top:10px!important}
 .starred-mark{display:block;margin-top:5px;color:var(--green);font-size:9px;font-weight:800}
 .thread.archived{opacity:.68}
+
+html,body{height:auto;min-height:100%;overflow-x:hidden;overflow-y:auto}
+.auth-shell{min-height:100svh;height:auto;overflow:visible;padding-bottom:max(24px,env(safe-area-inset-bottom))}
+.app-shell{height:100dvh;min-height:0;overflow:hidden}
+.message-actions{flex-wrap:nowrap;white-space:nowrap;writing-mode:horizontal-tb;max-width:calc(100vw - 28px)}
+.message-actions button{writing-mode:horizontal-tb;white-space:nowrap;word-break:normal;overflow-wrap:normal;flex:0 0 auto;min-width:max-content;width:auto;line-height:1.2;letter-spacing:0}
+.poll-card{display:grid;gap:8px;margin-top:10px;padding:11px;border:1px solid var(--line);border-radius:12px;background:var(--surface-2);min-width:min(250px,70vw)}
+.poll-card>b{font-size:12px}.poll-option-row{display:flex;align-items:center;gap:8px;padding:8px;border:1px solid var(--line);border-radius:8px;font-size:11px}.poll-option-row span{flex:1;min-width:0;overflow-wrap:anywhere}.poll-option-row small,.poll-total{font-size:9px;color:var(--muted)}.poll-option-row input{accent-color:var(--green)}
+#poll-options{display:grid;gap:8px;max-height:240px;overflow:auto}
+@media(max-width:760px){.auth-shell{padding-top:24px}.auth-copy{margin:clamp(30px,7vh,58px) 0 22px}.auth-card{margin-bottom:12px}.message-actions{max-width:calc(100vw - 40px)}}
