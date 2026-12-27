@@ -72,7 +72,11 @@
     state.socket=socket;
     socket.onmessage=event=>{
       let data;try{data=JSON.parse(event.data)}catch{return}
-      if(data.type==="message"&&data.message){if(!document.querySelector("[data-message=\'"+data.message.id+"\']"))appendMessage(data.message);loadConversations();}
+      if(data.type==="message"&&data.message){if(!document.querySelector('[data-message="'+data.message.id+'"]'))appendMessage(data.message);loadConversations();}
+      if(data.type==="message_updated"&&data.message){document.querySelector('[data-message="'+data.message.id+'"]')?.remove();appendMessage(data.message);}
+      if(data.type==="message_deleted"&&data.messageId){document.querySelector('[data-message="'+data.messageId+'"]')?.remove();}
+      if(data.type==="reactions_updated"){const node=document.querySelector('[data-message="'+data.messageId+'"]');if(node)renderReactionSummary(node,data.reactions||[]);}
+      if(data.type==="read"&&data.userId!==state.user.id){document.querySelectorAll(".message.mine .message-meta").forEach(meta=>{if(!meta.textContent.includes("✓✓"))meta.textContent=meta.textContent.replace(" · ✓"," · ✓✓");});}
       if(data.type==="typing"&&data.userId!==state.user.id){if(data.active)state.typingUsers.set(data.userId,data.displayName||data.username||"Someone");else state.typingUsers.delete(data.userId);const names=[...state.typingUsers.values()];$("typing").textContent=names.length===1?names[0]+" is typing…":names.length===2?names.join(" and ")+" are typing…":names.length>2?names.length+" people are typing…":"";$("typing").classList.toggle("hidden",names.length===0);}
     };
     socket.onclose=()=>{if(state.socket===socket&&state.active)setTimeout(()=>{if(state.active)connectSocket()},2500)};
