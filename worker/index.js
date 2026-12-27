@@ -76,30 +76,42 @@ async function api(request, env) {
       console.error("Registration blocked: JWT_SECRET is missing or shorter than 32 characters.");
       return fail("Authentication is not configured correctly on the server. Please try again later.", 503);
     }
-    const data = await body(request);
-    if (!data) return fail("Invalid request body.");
-    const username = String(data.username || "").trim().toLowerCase();
-    const displayName = String(data.displayName || "").trim();
-    const password = String(data.password || "");
-    if (!usernameValid(username)) return fail("Username must be 3–24 characters: letters, numbers or underscores.");
-    if (displayName.length < 2 || displayName.length > 40) return fail("Display name must be 2–40 characters.");
-    if (password.length < 8 || password.length > 128) return fail("Password must be 8–128 characters.");
-    const salt = b64(crypto.getRandomValues(new Uint8Array(16)));
-    const hash = await passwordHash(password, salt);
-    const userId = id();
+    let stage = "request_validation";
     try {
-      await env.DB.prepare("INSERT INTO users (id, username, display_name, password_hash, password_salt) VALUES (?, ?, ?, ?, ?)")
-        .bind(userId, username, displayName, hash, salt).run();
-    } catch (error) {
-      console.error("Chatoid registration database insert failed:", error);
-      const message = String(error?.message || "");
-      if (/unique constraint failed: users\.username/i.test(message) || /constraint failed.*users\.username/i.test(message)) {
-        return fail("That username is already taken.", 409);
+      const data = await body(request);
+      if (!data) return fail("Invalid request body.");
+      const username = String(data.username || "").trim().toLowerCase();
+      const displayName = String(data.displayName || "").trim();
+      const password = String(data.password || "");
+      if (!usernameValid(username)) return fail("Username must be 3–24 characters: letters, numbers or underscores.");
+      if (displayName.length < 2 || displayName.length > 40) return fail("Display name must be 2–40 characters.");
+      if (password.length < 8 || password.length > 128) return fail("Password must be 8–128 characters.");
+
+      stage = "password_hash";
+      const salt = b64(crypto.getRandomValues(new Uint8Array(16)));
+      const hash = await passwordHash(password, salt);
+      const userId = id();
+
+      stage = "database_insert";
+      try {
+        await env.DB.prepare("INSERT INTO users (id, username, display_name, password_hash, password_salt) VALUES (?, ?, ?, ?, ?)")
+          .bind(userId, username, displayName, hash, salt).run();
+      } catch (error) {
+        console.error("Chatoid registration database insert failed:", error);
+        const message = String(error?.message || "");
+        if (/unique constraint failed: users\\.username/i.test(message) || /constraint failed.*users\\.username/i.test(message)) {
+          return fail("That username is already taken.", 409);
+        }
+        return fail("Could not create your account because of a database error. Please try again later.", 500);
       }
-      return fail("Could not create your account because of a database error. Please try again later.", 500);
+
+      stage = "session_signing";
+      const token = await sign({ sub: userId, exp: Math.floor(Date.now() / 1000) + 604800 }, env.JWT_SECRET);
+      return json({ user: { id: userId, username, display_name: displayName, about: "" } }, 201, { "set-cookie": sessionCookie(token) });
+    } catch (error) {
+      console.error("Chatoid registration failed at stage " + stage + ":", error);
+      return fail("Registration failed during " + stage + ". Please check the Cloudflare Worker logs and try again.", 500);
     }
-    const token = await sign({ sub: userId, exp: Math.floor(Date.now() / 1000) + 604800 }, env.JWT_SECRET);
-    return json({ user: { id: userId, username, display_name: displayName, about: "" } }, 201, { "set-cookie": sessionCookie(token) });
   }
 
   if (path === "/api/auth/login" && method === "POST") {
