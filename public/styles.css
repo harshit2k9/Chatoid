@@ -233,3 +233,10 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px soli
 :root[data-theme="light"] .attachment-card{background:#f2f8f4;border-color:#d8e9de;color:#173629}
 :root[data-theme="light"] .pinned-strip{background:#e9f5ed;color:#174a34}
 :root[data-theme="light"] .unread-count{background:#168c59;color:#fff}
+
+.setting-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:12px 0;color:var(--text);font-size:12px}
+.setting-row input[type=checkbox]{width:18px;height:18px;accent-color:var(--green)}
+.setting-row select{max-width:170px;margin:0}
+.setting-note{font-size:10px!important;line-height:1.5;color:var(--muted)!important;margin-top:10px!important}
+.starred-mark{display:block;margin-top:5px;color:var(--green);font-size:9px;font-weight:800}
+.thread.archived{opacity:.68}
