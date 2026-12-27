@@ -227,7 +227,9 @@
     $("group-title").oninput=()=>{$("create-group").disabled=state.selectedMembers.size===0||$("group-title").value.trim().length<2;};
     $("create-group").onclick=createGroup;$("save-profile").onclick=saveProfile;$("mobile-back").onclick=closeChat;
     $("chat-info").onclick=()=>{if(!state.active)return;$("info-title").textContent=conversationName(state.active);$("info-description").textContent=state.active.type==="group"?"A Chatoid group conversation. "+state.active.member_count+" members.":"A private direct conversation."; $("info-dialog").showModal();};
-    $("send-form").onsubmit=sendMessage;\n    $("reply-cancel").onclick=clearReply;\n    $("messages").addEventListener("scroll",()=>{if($("messages").scrollTop<90)loadOlderMessages();});
+    $("send-form").onsubmit=sendMessage;
+    $("reply-cancel").onclick=clearReply;
+    $("messages").addEventListener("scroll",()=>{if($("messages").scrollTop<90)loadOlderMessages();});
     $("message").addEventListener("keydown",event=>{if(event.key==="Enter"&&!event.shiftKey&&!event.isComposing){event.preventDefault();if(!sendingMessage)$("send-form").requestSubmit();}});
     $("message").oninput=()=>{sendTyping(true);clearTimeout(state.typingTimer);state.typingTimer=setTimeout(()=>sendTyping(false),1200);};
     if("serviceWorker" in navigator)navigator.serviceWorker.register("/sw.js").catch(()=>{});
