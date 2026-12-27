@@ -1,0 +1,245 @@
+import { ChatRoom } from "./chat-room.js";
+
+const encoder = new TextEncoder();
+const json = (data, status = 200, headers = {}) =>
+  new Response(JSON.stringify(data), {
+    status,
+    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...headers }
+  });
+const fail = (message, status = 400) => json({ error: message }, status);
+const id = () => crypto.randomUUID();
+const b64 = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+const unb64 = value => Uint8Array.from(atob(value.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
+const cookie = (request, name) => (request.headers.get("Cookie") || "").split(";").map(x => x.trim()).find(x => x.startsWith(name + "="))?.slice(name.length + 1);
+const sessionCookie = (token, maxAge = 604800) =>
+  `chatoid_session=${token}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${maxAge}`;
+
+async function sign(payload, secret) {
+  const key = await crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const data = b64(encoder.encode(JSON.stringify(payload)));
+  const signature = await crypto.subtle.sign("HMAC", key, encoder.encode(data));
+  return data + "." + b64(signature);
+}
+async function verify(token, secret) {
+  if (!token || !secret) return null;
+  const [data, signature] = token.split(".");
+  if (!data || !signature) return null;
+  const key = await crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
+  const valid = await crypto.subtle.verify("HMAC", key, unb64(signature), encoder.encode(data));
+  if (!valid) return null;
+  try {
+    const payload = JSON.parse(new TextDecoder().decode(unb64(data)));
+    return payload.exp > Date.now() / 1000 ? payload : null;
+  } catch { return null; }
+}
+async function passwordHash(password, salt) {
+  const key = await crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", salt: unb64(salt), iterations: 120000, hash: "SHA-256" }, key, 256
+  );
+  return b64(bits);
+}
+async function body(request) {
+  try { return await request.json(); } catch { return null; }
+}
+async function currentUser(request, env) {
+  const payload = await verify(cookie(request, "chatoid_session"), env.JWT_SECRET);
+  if (!payload?.sub) return null;
+  return env.DB.prepare("SELECT id, username, display_name, about, created_at FROM users WHERE id = ?")
+    .bind(payload.sub).first();
+}
+async function member(env, conversationId, userId) {
+  return !!(await env.DB.prepare("SELECT 1 FROM members WHERE conversation_id = ? AND user_id = ?")
+    .bind(conversationId, userId).first());
+}
+async function roomBroadcast(env, conversationId, payload) {
+  const stub = env.CHAT_ROOMS.get(env.CHAT_ROOMS.idFromName(conversationId));
+  await stub.fetch("https://room/broadcast", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(payload)
+  });
+}
+function usernameValid(value) {
+  return typeof value === "string" && /^[a-zA-Z0-9_]{3,24}$/.test(value);
+}
+
+async function api(request, env) {
+  const url = new URL(request.url);
+  const path = url.pathname;
+  const method = request.method;
+
+  if (path === "/api/health") return json({ ok: true, service: "chatoid-api" });
+
+  if (path === "/api/auth/register" && method === "POST") {
+    const data = await body(request);
+    if (!data) return fail("Invalid request body.");
+    const username = String(data.username || "").trim().toLowerCase();
+    const displayName = String(data.displayName || "").trim();
+    const password = String(data.password || "");
+    if (!usernameValid(username)) return fail("Username must be 3–24 characters: letters, numbers or underscores.");
+    if (displayName.length < 2 || displayName.length > 40) return fail("Display name must be 2–40 characters.");
+    if (password.length < 8 || password.length > 128) return fail("Password must be 8–128 characters.");
+    const salt = b64(crypto.getRandomValues(new Uint8Array(16)));
+    const hash = await passwordHash(password, salt);
+    const userId = id();
+    try {
+      await env.DB.prepare("INSERT INTO users (id, username, display_name, password_hash, password_salt) VALUES (?, ?, ?, ?, ?)")
+        .bind(userId, username, displayName, hash, salt).run();
+    } catch { return fail("That username is already taken.", 409); }
+    const token = await sign({ sub: userId, exp: Math.floor(Date.now() / 1000) + 604800 }, env.JWT_SECRET);
+    return json({ user: { id: userId, username, display_name: displayName, about: "" } }, 201, { "set-cookie": sessionCookie(token) });
+  }
+
+  if (path === "/api/auth/login" && method === "POST") {
+    const data = await body(request);
+    if (!data) return fail("Invalid request body.");
+    const username = String(data.username || "").trim().toLowerCase();
+    const password = String(data.password || "");
+    const user = await env.DB.prepare("SELECT id, username, display_name, about, password_hash, password_salt FROM users WHERE username = ? COLLATE NOCASE")
+      .bind(username).first();
+    if (!user || await passwordHash(password, user.password_salt) !== user.password_hash) return fail("Incorrect username or password.", 401);
+    const token = await sign({ sub: user.id, exp: Math.floor(Date.now() / 1000) + 604800 }, env.JWT_SECRET);
+    return json({ user: { id: user.id, username: user.username, display_name: user.display_name, about: user.about } }, 200, { "set-cookie": sessionCookie(token) });
+  }
+
+  if (path === "/api/auth/logout" && method === "POST") {
+    return json({ ok: true }, 200, { "set-cookie": sessionCookie("", 0) });
+  }
+
+  const user = await currentUser(request, env);
+  if (!user) return fail("Please sign in to continue.", 401);
+
+  if (path === "/api/me" && method === "GET") return json({ user });
+
+  if (path === "/api/me" && method === "PATCH") {
+    const data = await body(request);
+    const displayName = String(data?.displayName || "").trim();
+    const about = String(data?.about || "").trim();
+    if (displayName.length < 2 || displayName.length > 40 || about.length > 120) return fail("Check your profile details.");
+    await env.DB.prepare("UPDATE users SET display_name = ?, about = ? WHERE id = ?").bind(displayName, about, user.id).run();
+    return json({ user: { ...user, display_name: displayName, about } });
+  }
+
+  if (path === "/api/users" && method === "GET") {
+    const q = (url.searchParams.get("q") || "").trim().slice(0, 32);
+    if (q.length < 2) return json({ users: [] });
+    const result = await env.DB.prepare(
+      "SELECT id, username, display_name, about FROM users WHERE id != ? AND (username LIKE ? OR display_name LIKE ?) ORDER BY display_name LIMIT 20"
+    ).bind(user.id, `%${q}%`, `%${q}%`).all();
+    return json({ users: result.results || [] });
+  }
+
+  if (path === "/api/conversations" && method === "GET") {
+    const result = await env.DB.prepare(`
+      SELECT c.id, c.type, c.title, c.created_at, c.updated_at,
+        (SELECT u.display_name FROM members m JOIN users u ON u.id=m.user_id
+          WHERE m.conversation_id=c.id AND m.user_id != ? LIMIT 1) AS other_name,
+        (SELECT u.username FROM members m JOIN users u ON u.id=m.user_id
+          WHERE m.conversation_id=c.id AND m.user_id != ? LIMIT 1) AS other_username,
+        (SELECT body FROM messages WHERE conversation_id=c.id ORDER BY created_at DESC LIMIT 1) AS last_message,
+        (SELECT created_at FROM messages WHERE conversation_id=c.id ORDER BY created_at DESC LIMIT 1) AS last_message_at,
+        (SELECT COUNT(*) FROM members WHERE conversation_id=c.id) AS member_count
+      FROM conversations c JOIN members mine ON mine.conversation_id=c.id
+      WHERE mine.user_id=? ORDER BY COALESCE(last_message_at,c.updated_at) DESC
+    `).bind(user.id, user.id, user.id).all();
+    return json({ conversations: result.results || [] });
+  }
+
+  if (path === "/api/conversations" && method === "POST") {
+    const data = await body(request);
+    if (!data) return fail("Invalid request body.");
+    if (data.type === "group") {
+      const title = String(data.title || "").trim();
+      const members = [...new Set([user.id, ...(Array.isArray(data.memberIds) ? data.memberIds : [])])].slice(0, 50);
+      if (title.length < 2 || title.length > 60 || members.length < 2) return fail("Add a group name and at least one other member.");
+      const placeholders = members.map(() => "?").join(",");
+      const found = await env.DB.prepare(`SELECT COUNT(*) AS n FROM users WHERE id IN (${placeholders})`).bind(...members).first();
+      if (found.n !== members.length) return fail("One or more selected members could not be found.");
+      const conversationId = id();
+      const statements = [
+        env.DB.prepare("INSERT INTO conversations (id,type,title,created_by) VALUES (?, 'group', ?, ?)").bind(conversationId, title, user.id),
+        ...members.map((memberId, index) => env.DB.prepare("INSERT INTO members (conversation_id,user_id,role) VALUES (?,?,?)")
+          .bind(conversationId, memberId, index === 0 ? "owner" : "member"))
+      ];
+      await env.DB.batch(statements);
+      return json({ id: conversationId }, 201);
+    }
+    const otherId = String(data.otherUserId || "");
+    if (!otherId || otherId === user.id || !(await env.DB.prepare("SELECT id FROM users WHERE id=?").bind(otherId).first())) return fail("Choose a valid person.");
+    const directKey = [user.id, otherId].sort().join(":");
+    const conversationId = id();
+    await env.DB.prepare("INSERT INTO conversations (id,type,created_by,direct_key) VALUES (?,'direct',?,?) ON CONFLICT(direct_key) DO NOTHING")
+      .bind(conversationId, user.id, directKey).run();
+    const existing = await env.DB.prepare("SELECT id FROM conversations WHERE direct_key=?").bind(directKey).first();
+    const actualId = existing.id;
+    await env.DB.batch([
+      env.DB.prepare("INSERT OR IGNORE INTO members (conversation_id,user_id,role) VALUES (?,?, 'owner')").bind(actualId, user.id),
+      env.DB.prepare("INSERT OR IGNORE INTO members (conversation_id,user_id,role) VALUES (?,?, 'member')").bind(actualId, otherId)
+    ]);
+    return json({ id: actualId }, 201);
+  }
+
+  const readMatch = path.match(/^\/api\/conversations\/([^/]+)\/messages$/);
+  if (readMatch && method === "GET") {
+    const conversationId = readMatch[1];
+    if (!(await member(env, conversationId, user.id))) return fail("Conversation not found.", 404);
+    const before = url.searchParams.get("before");
+    const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || 60), 1), 100);
+    const result = before
+      ? await env.DB.prepare(`SELECT m.id,m.body,m.created_at,m.sender_id,u.username,u.display_name FROM messages m JOIN users u ON u.id=m.sender_id WHERE m.conversation_id=? AND m.created_at < ? ORDER BY m.created_at DESC LIMIT ?`).bind(conversationId, before, limit).all()
+      : await env.DB.prepare(`SELECT m.id,m.body,m.created_at,m.sender_id,u.username,u.display_name FROM messages m JOIN users u ON u.id=m.sender_id WHERE m.conversation_id=? ORDER BY m.created_at DESC LIMIT ?`).bind(conversationId, limit).all();
+    return json({ messages: (result.results || []).reverse() });
+  }
+
+  const sendMatch = path.match(/^\/api\/conversations\/([^/]+)\/messages$/);
+  if (sendMatch && method === "POST") {
+    const conversationId = sendMatch[1];
+    if (!(await member(env, conversationId, user.id))) return fail("Conversation not found.", 404);
+    const data = await body(request);
+    const text = String(data?.body || "").trim();
+    if (!text || text.length > 10000) return fail("Messages must contain 1–10,000 characters.");
+    const message = { id: id(), conversation_id: conversationId, sender_id: user.id, body: text, created_at: new Date().toISOString(), username: user.username, display_name: user.display_name };
+    await env.DB.prepare("INSERT INTO messages (id,conversation_id,sender_id,body) VALUES (?,?,?,?)")
+      .bind(message.id, conversationId, user.id, text).run();
+    await env.DB.prepare("UPDATE conversations SET updated_at=datetime('now') WHERE id=?").bind(conversationId).run();
+    await roomBroadcast(env, conversationId, { type: "message", message });
+    return json({ message }, 201);
+  }
+
+  const readMatch2 = path.match(/^\/api\/conversations\/([^/]+)\/read$/);
+  if (readMatch2 && method === "POST") {
+    const conversationId = readMatch2[1];
+    if (!(await member(env, conversationId, user.id))) return fail("Conversation not found.", 404);
+    const at = new Date().toISOString();
+    await env.DB.prepare("UPDATE members SET last_read_at=? WHERE conversation_id=? AND user_id=?").bind(at, conversationId, user.id).run();
+    await roomBroadcast(env, conversationId, { type: "read", userId: user.id, at });
+    return json({ ok: true, at });
+  }
+
+  if (path === "/api/ws" && method === "GET") {
+    const conversationId = url.searchParams.get("conversationId") || "";
+    if (!conversationId || !(await member(env, conversationId, user.id))) return fail("Conversation not found.", 404);
+    const stub = env.CHAT_ROOMS.get(env.CHAT_ROOMS.idFromName(conversationId));
+    const headers = new Headers(request.headers);
+    headers.set("x-chatoid-user", user.id);
+    headers.set("x-chatoid-username", user.username);
+    return stub.fetch(new Request("https://room/connect", { headers, method: "GET" }));
+  }
+
+  return fail("Route not found.", 404);
+}
+
+export default {
+  async fetch(request, env) {
+    try {
+      if (new URL(request.url).pathname.startsWith("/api/")) return await api(request, env);
+      return env.ASSETS.fetch(request);
+    } catch (error) {
+      console.error("Chatoid request failed:", error);
+      return fail("Something went wrong. Please try again.", 500);
+    }
+  }
+};
+
+export { ChatRoom };

@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#0b5d50">
+  <meta name="description" content="Chatoid — private, real-time conversations.">
+  <title>Chatoid — Conversations, connected.</title>
+  <link rel="manifest" href="/manifest.json">
+  <link rel="stylesheet" href="/styles.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <main id="auth" class="auth-shell">
+    <div class="auth-brand"><span class="brand-mark">c</span><span>chatoid</span></div>
+    <div class="auth-copy"><span class="eyebrow">A LITTLE CLOSER, EVERY DAY</span><h1>Good conversations<br><em>start here.</em></h1><p>A calm, simple space for your people.</p></div>
+    <form id="auth-form" class="auth-card">
+      <div class="auth-tabs"><button type="button" class="active" data-auth-mode="login">Sign in</button><button type="button" data-auth-mode="register">Create account</button></div>
+      <label id="display-name-wrap" class="field hidden">Display name<input id="display-name" maxlength="40" autocomplete="name" placeholder="How people know you"></label>
+      <label class="field">Username<input id="username" minlength="3" maxlength="24" autocomplete="username" required placeholder="your_username"></label>
+      <label class="field">Password<input id="password" type="password" minlength="8" maxlength="128" autocomplete="current-password" required placeholder="At least 8 characters"></label>
+      <button class="primary full" id="auth-submit">Sign in <span>→</span></button>
+      <p class="auth-note">Your account uses a username and password. Keep your password private.</p>
+    </form>
+    <p class="auth-foot">Built for meaningful conversations.</p>
+  </main>
+
+  <main id="app" class="app-shell hidden">
+    <aside class="sidebar" id="sidebar">
+      <header class="side-header"><div class="auth-brand"><span class="brand-mark">c</span><span>chatoid</span></div><div class="header-actions"><button class="icon-btn" id="new-group" title="Create a group">＋</button><button class="avatar avatar-small" id="profile-open" title="Your profile">U</button></div></header>
+      <div class="side-search"><span>⌕</span><input id="search" placeholder="Search conversations"></div>
+      <div class="section-label"><span>MESSAGES</span><button id="new-chat">New chat</button></div>
+      <nav id="threads" class="threads"></nav>
+      <footer class="side-footer"><div class="me-avatar" id="me-avatar">U</div><div class="me-copy"><b id="my-name">You</b><small id="my-handle">@username</small></div><button class="icon-btn" id="logout" title="Sign out">↗</button></footer>
+    </aside>
+
+    <section class="conversation-area">
+      <div id="welcome" class="welcome">
+        <div class="welcome-art"><div class="art-orbit"></div><span>c</span></div>
+        <span class="eyebrow">YOUR SPACE, YOUR PEOPLE</span><h2>Make room for<br><em>good conversations.</em></h2><p>Choose a chat from the sidebar or start a new one.</p>
+      </div>
+      <section id="chat-view" class="chat-view hidden">
+        <header class="chat-header"><button class="icon-btn mobile-back" id="mobile-back">←</button><div class="avatar" id="chat-avatar">C</div><div class="chat-heading"><b id="chat-title">Conversation</b><small id="chat-subtitle">Chatoid chat</small></div><div class="chat-tools"><button class="icon-btn" id="chat-info" title="Conversation details">ⓘ</button></div></header>
+        <div id="messages" class="messages"></div>
+        <div id="typing" class="typing hidden">Someone is typing…</div>
+        <form id="send-form" class="composer"><textarea id="message" rows="1" maxlength="10000" placeholder="Write a message…" aria-label="Message"></textarea><button class="send-btn" aria-label="Send message">↑</button></form>
+      </section>
+    </section>
+  </main>
+
+  <dialog id="people-dialog" class="modal"><form method="dialog" class="modal-top"><span class="eyebrow">START SOMETHING</span><button class="icon-btn">×</button></form><h2>Find your people</h2><p>Search by username or display name.</p><input id="people-search" class="modal-input" placeholder="Search people…"><div id="people-results" class="people-results"></div></dialog>
+  <dialog id="group-dialog" class="modal"><form method="dialog" class="modal-top"><span class="eyebrow">BRING EVERYONE TOGETHER</span><button class="icon-btn">×</button></form><h2>Create a group</h2><input id="group-title" class="modal-input" maxlength="60" placeholder="Group name"><input id="group-search" class="modal-input" placeholder="Find members…"><div id="group-results" class="people-results"></div><button id="create-group" class="primary full" disabled>Create group</button></dialog>
+  <dialog id="profile-dialog" class="modal"><form method="dialog" class="modal-top"><span class="eyebrow">YOUR PROFILE</span><button class="icon-btn">×</button></form><h2>Make it yours</h2><label class="field">Display name<input id="profile-name" maxlength="40"></label><label class="field">About<input id="profile-about" maxlength="120" placeholder="A little about you"></label><button id="save-profile" class="primary full">Save changes</button></dialog>
+  <dialog id="info-dialog" class="modal"><form method="dialog" class="modal-top"><span class="eyebrow">CONVERSATION</span><button class="icon-btn">×</button></form><h2 id="info-title">Details</h2><p id="info-description"></p></dialog>
+  <div id="toast" class="toast" role="status"></div>
+</body>
+</html>

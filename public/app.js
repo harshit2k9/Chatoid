@@ -1,0 +1,164 @@
+(() => {
+  const $ = id => document.getElementById(id);
+  const state = { user:null, conversations:[], active:null, socket:null, mode:"login", searchTimer:null, people:[], selectedMembers:new Set(), typingTimer:null, typingUsers:new Set() };
+  const initials = value => (value || "?").split(/\s+/).slice(0,2).map(x=>x[0]).join("").toUpperCase();
+  const toast = message => { const el=$("toast"); el.textContent=message; el.style.display="block"; clearTimeout(toast.timer); toast.timer=setTimeout(()=>el.style.display="none",2800); };
+  const api = async (path, options={}) => {
+    const response = await fetch("/api"+path,{...options,headers:{"content-type":"application/json",...(options.headers||{})},credentials:"same-origin"});
+    const data = await response.json().catch(()=>({}));
+    if(!response.ok) throw new Error(data.error || "Request failed.");
+    return data;
+  };
+  function authView(){ $("auth").classList.remove("hidden"); $("app").classList.add("hidden"); $("app").classList.remove("chat-open"); }
+  function appView(){ $("auth").classList.add("hidden"); $("app").classList.remove("hidden"); }
+  function setMode(mode){
+    state.mode=mode;
+    document.querySelectorAll("[data-auth-mode]").forEach(b=>b.classList.toggle("active",b.dataset.authMode===mode));
+    $("display-name-wrap").classList.toggle("hidden",mode!=="register");
+    $("auth-submit").innerHTML=mode==="login"?'Sign in <span>→</span>':'Create account <span>→</span>';
+    $("password").autocomplete=mode==="login"?"current-password":"new-password";
+  }
+  async function submitAuth(event){
+    event.preventDefault();
+    const payload={username:$("username").value.trim(),password:$("password").value};
+    if(state.mode==="register") payload.displayName=$("display-name").value.trim();
+    try{
+      const result=await api("/auth/"+(state.mode==="login"?"login":"register"),{method:"POST",body:JSON.stringify(payload)});
+      state.user=result.user; await enterApp();
+    }catch(error){toast(error.message);}
+  }
+  async function boot(){
+    try{const data=await api("/me");state.user=data.user;await enterApp();}
+    catch{authView();}
+  }
+  async function enterApp(){
+    appView();
+    $("my-name").textContent=state.user.display_name;
+    $("my-handle").textContent="@"+state.user.username;
+    $("me-avatar").textContent=initials(state.user.display_name);
+    await loadConversations();
+  }
+  async function loadConversations(){
+    try{
+      const data=await api("/conversations");state.conversations=data.conversations||[];
+      renderThreads();
+      if(state.active){const still=state.conversations.find(c=>c.id===state.active.id);if(still)state.active=still;else closeChat();}
+    }catch(error){toast(error.message);}
+  }
+  function conversationName(c){return c.type==="group"?c.title:(c.other_name||c.other_username||"Conversation");}
+  function renderThreads(){
+    const query=$("search").value.trim().toLowerCase();
+    const rows=state.conversations.filter(c=>conversationName(c).toLowerCase().includes(query)||(c.other_username||"").toLowerCase().includes(query));
+    $("threads").innerHTML=rows.map(c=>{
+      const name=conversationName(c), preview=c.last_message|| (c.type==="group"?"Group conversation":"Start a conversation");
+      return '<div class="thread '+(state.active?.id===c.id?'selected':'')+'" data-id="'+c.id+'"><div class="avatar">'+initials(name)+'</div><div class="thread-copy"><b>'+escapeHTML(name)+'</b><small>'+escapeHTML(preview)+'</small></div><span class="thread-meta">'+(c.type==="group"?c.member_count+" members":"")+'</span></div>';
+    }).join("")||'<p class="empty-list">No conversations here yet.<br>Start a new chat to say hello.</p>';
+  }
+  function escapeHTML(value){return String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+  async function openChat(id){
+    const conversation=state.conversations.find(c=>c.id===id);if(!conversation)return;
+    state.active=conversation;
+    $("welcome").classList.add("hidden");$("chat-view").classList.remove("hidden");$("app").classList.add("chat-open");
+    const name=conversationName(conversation);
+    $("chat-title").textContent=name;$("chat-avatar").textContent=initials(name);
+    $("chat-subtitle").textContent=conversation.type==="group"?conversation.member_count+" members":"@"+(conversation.other_username||"private chat");
+    renderThreads();await loadMessages();connectSocket();api("/conversations/"+id+"/read",{method:"POST"}).catch(()=>{});
+  }
+  function closeSocket(){if(state.socket){state.socket.close();state.socket=null;}state.typingUsers.clear();$("typing").classList.add("hidden");}
+  function connectSocket(){
+    closeSocket();if(!state.active)return;
+    const protocol=location.protocol==="https:"?"wss:":"ws:";
+    const socket=new WebSocket(protocol+"//"+location.host+"/api/ws?conversationId="+encodeURIComponent(state.active.id));
+    state.socket=socket;
+    socket.onmessage=event=>{
+      let data;try{data=JSON.parse(event.data)}catch{return}
+      if(data.type==="message"&&data.message){if(!$("[data-message='"+data.message.id+"']"))appendMessage(data.message);loadConversations();}
+      if(data.type==="typing"&&data.userId!==state.user.id){if(data.active)state.typingUsers.add(data.userId);else state.typingUsers.delete(data.userId);$("typing").classList.toggle("hidden",state.typingUsers.size===0);}
+    };
+    socket.onclose=()=>{if(state.socket===socket&&state.active)setTimeout(()=>{if(state.active)connectSocket()},2500)};
+  }
+  async function loadMessages(){
+    if(!state.active)return;
+    try{const data=await api("/conversations/"+state.active.id+"/messages");$("messages").innerHTML="";(data.messages||[]).forEach(appendMessage);$("messages").scrollTop=$("messages").scrollHeight;}
+    catch(error){toast(error.message);}
+  }
+  function appendMessage(message){
+    if($("[data-message='"+message.id+"']"))return;
+    const el=document.createElement("article");el.className="message"+(message.sender_id===state.user.id?" mine":"");el.dataset.message=message.id;
+    const content=document.createElement("div");content.textContent=message.body;el.append(content);
+    const meta=document.createElement("div");meta.className="message-meta";
+    const time=new Date(message.created_at).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"});
+    meta.textContent=(message.sender_id===state.user.id?"You":message.display_name||message.username)+" · "+time;el.append(meta);
+    $("messages").append(el);$("messages").scrollTop=$("messages").scrollHeight;
+  }
+  async function sendMessage(event){
+    event.preventDefault();const text=$("message").value.trim();if(!text||!state.active)return;
+    const button=$(".send-btn");button.disabled=true;
+    try{const data=await api("/conversations/"+state.active.id+"/messages",{method:"POST",body:JSON.stringify({body:text})});$("message").value="";appendMessage(data.message);api("/conversations/"+state.active.id+"/read",{method:"POST"}).catch(()=>{});sendTyping(false);loadConversations();}
+    catch(error){toast(error.message);}finally{button.disabled=false;$("message").focus();}
+  }
+  function sendTyping(active){if(state.socket?.readyState===WebSocket.OPEN)state.socket.send(JSON.stringify({type:"typing",active}));}
+  async function searchPeople(query,target){
+    if(query.trim().length<2){target.innerHTML="";return [];}
+    try{
+      const data=await api("/users?q="+encodeURIComponent(query.trim()));
+      target.innerHTML="";
+      data.users.forEach(person=>{
+        const row=document.createElement("div");row.className="person-row";
+        const avatar=document.createElement("div");avatar.className="avatar";avatar.textContent=initials(person.display_name);
+        const copy=document.createElement("div");copy.className="person-copy";
+        const name=document.createElement("b");name.textContent=person.display_name;
+        const handle=document.createElement("small");handle.textContent="@"+person.username;
+        copy.append(name,handle);
+        const button=document.createElement("button");button.textContent="Message";
+        button.onclick=async()=>{try{const result=await api("/conversations",{method:"POST",body:JSON.stringify({type:"direct",otherUserId:person.id})});$("people-dialog").close();await loadConversations();openChat(result.id);}catch(error){toast(error.message)}};
+        row.append(avatar,copy,button);target.append(row);
+      });
+      if(!data.users.length)target.innerHTML='<p class="empty-list">No matching people found.</p>';
+      return data.users;
+    }catch(error){toast(error.message);return [];}
+  }
+  function openPeople(){ $("people-search").value="";$("people-results").innerHTML="";$("people-dialog").showModal();$("people-search").focus(); }
+  function openGroup(){state.selectedMembers.clear();$("group-title").value="";$("group-search").value="";$("group-results").innerHTML="";$("create-group").disabled=true;$("group-dialog").showModal();}
+  async function groupSearch(){
+    const query=$("group-search").value.trim();if(query.length<2){$("group-results").innerHTML="";return;}
+    try{
+      const data=await api("/users?q="+encodeURIComponent(query));$("group-results").innerHTML="";
+      data.users.forEach(person=>{
+        const row=document.createElement("div");row.className="person-row";
+        const avatar=document.createElement("div");avatar.className="avatar";avatar.textContent=initials(person.display_name);
+        const copy=document.createElement("div");copy.className="person-copy";copy.innerHTML='<b>'+escapeHTML(person.display_name)+'</b><small>@'+escapeHTML(person.username)+'</small>';
+        const button=document.createElement("button");button.textContent=state.selectedMembers.has(person.id)?"Added":"Add";button.disabled=state.selectedMembers.has(person.id);
+        button.onclick=()=>{state.selectedMembers.add(person.id);button.textContent="Added";button.disabled=true;$("create-group").disabled=state.selectedMembers.size===0;};
+        row.append(avatar,copy,button);$("group-results").append(row);
+      });
+      if(!data.users.length)$("group-results").innerHTML='<p class="empty-list">No matching people found.</p>';
+    }catch(error){toast(error.message);}
+  }
+  async function createGroup(){
+    try{const result=await api("/conversations",{method:"POST",body:JSON.stringify({type:"group",title:$("group-title").value,memberIds:[...state.selectedMembers]})});$("group-dialog").close();await loadConversations();openChat(result.id);}
+    catch(error){toast(error.message);}
+  }
+  function openProfile(){$("profile-name").value=state.user.display_name;$("profile-about").value=state.user.about||"";$("profile-dialog").showModal();}
+  async function saveProfile(){
+    try{const data=await api("/me",{method:"PATCH",body:JSON.stringify({displayName:$("profile-name").value,about:$("profile-about").value})});state.user=data.user;$("my-name").textContent=state.user.display_name;$("me-avatar").textContent=initials(state.user.display_name);$("profile-dialog").close();toast("Profile updated.");}
+    catch(error){toast(error.message);}
+  }
+  function closeChat(){closeSocket();state.active=null;$("chat-view").classList.add("hidden");$("welcome").classList.remove("hidden");$("app").classList.remove("chat-open");renderThreads();}
+  function bind(){
+    $("auth-form").addEventListener("submit",submitAuth);
+    document.querySelectorAll("[data-auth-mode]").forEach(button=>button.addEventListener("click",()=>setMode(button.dataset.authMode)));
+    $("logout").onclick=async()=>{closeSocket();await api("/auth/logout",{method:"POST"});state.user=null;state.active=null;authView();};
+    $("threads").onclick=event=>{const row=event.target.closest("[data-id]");if(row)openChat(row.dataset.id);};
+    $("search").oninput=renderThreads;$("new-chat").onclick=openPeople;$("new-group").onclick=openGroup;$("profile-open").onclick=openProfile;
+    $("people-search").oninput=()=>{clearTimeout(state.searchTimer);state.searchTimer=setTimeout(()=>searchPeople($("people-search").value,$("people-results")),220);};
+    $("group-search").oninput=()=>{clearTimeout(state.searchTimer);state.searchTimer=setTimeout(groupSearch,220);};
+    $("group-title").oninput=()=>{$("create-group").disabled=state.selectedMembers.size===0||$("group-title").value.trim().length<2;};
+    $("create-group").onclick=createGroup;$("save-profile").onclick=saveProfile;$("mobile-back").onclick=closeChat;
+    $("chat-info").onclick=()=>{if(!state.active)return;$("info-title").textContent=conversationName(state.active);$("info-description").textContent=state.active.type==="group"?"A Chatoid group conversation. "+state.active.member_count+" members.":"A private direct conversation."; $("info-dialog").showModal();};
+    $("send-form").onsubmit=sendMessage;
+    $("message").oninput=()=>{sendTyping(true);clearTimeout(state.typingTimer);state.typingTimer=setTimeout(()=>sendTyping(false),1200);};
+    if("serviceWorker" in navigator)navigator.serviceWorker.register("/sw.js").catch(()=>{});
+  }
+  document.addEventListener("DOMContentLoaded",()=>{bind();setMode("login");boot();});
+})();

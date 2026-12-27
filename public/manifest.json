@@ -1,0 +1,10 @@
+{
+  "name": "Chatoid",
+  "short_name": "Chatoid",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f3f7f4",
+  "theme_color": "#07594d",
+  "description": "A calm, simple space for your people."
+}
