@@ -200,9 +200,9 @@ async function api(request, env) {
     const text = String(data?.body || "").trim();
     if (!text || text.length > 10000) return fail("Messages must contain 1–10,000 characters.");
     const message = { id: id(), conversation_id: conversationId, sender_id: user.id, body: text, created_at: new Date().toISOString(), username: user.username, display_name: user.display_name };
-    await env.DB.prepare("INSERT INTO messages (id,conversation_id,sender_id,body) VALUES (?,?,?,?)")
-      .bind(message.id, conversationId, user.id, text).run();
-    await env.DB.prepare("UPDATE conversations SET updated_at=datetime('now') WHERE id=?").bind(conversationId).run();
+    await env.DB.prepare("INSERT INTO messages (id,conversation_id,sender_id,body,created_at) VALUES (?,?,?,?,?)")
+      .bind(message.id, conversationId, user.id, text, message.created_at).run();
+    await env.DB.prepare("UPDATE conversations SET updated_at=? WHERE id=?").bind(message.created_at, conversationId).run();
     await roomBroadcast(env, conversationId, { type: "message", message });
     return json({ message }, 201);
   }
