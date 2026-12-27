@@ -224,7 +224,7 @@ async function api(request, env) {
       (SELECT group_concat(emoji || ':' || n, '|') FROM (SELECT emoji,COUNT(*) AS n FROM message_reactions WHERE message_id=m.id GROUP BY emoji)) AS reaction_summary,
       (SELECT COUNT(*) FROM members other WHERE other.conversation_id=m.conversation_id AND other.user_id != m.sender_id AND other.last_read_at >= m.created_at) AS read_count,
       (SELECT COUNT(*) FROM members other WHERE other.conversation_id=m.conversation_id AND other.user_id != m.sender_id) AS recipient_count,
-      EXISTS(SELECT 1 FROM starred_messages sm WHERE sm.message_id=m.id AND sm.user_id=?) AS is_starred
+      EXISTS(SELECT 1 FROM starred_messages sm WHERE sm.message_id=m.id AND sm.user_id=?) AS is_starred,m.poll_id,EXISTS(SELECT 1 FROM polls p WHERE p.id=m.poll_id) AS is_poll
       FROM messages m JOIN users u ON u.id=m.sender_id LEFT JOIN messages r ON r.id=m.reply_to_id LEFT JOIN users ru ON ru.id=r.sender_id WHERE m.conversation_id=? AND (m.expires_at IS NULL OR m.expires_at > ?)`;
     const now = new Date().toISOString();
     await env.DB.prepare("DELETE FROM messages WHERE conversation_id=? AND expires_at IS NOT NULL AND expires_at<=?").bind(conversationId,now).run();
@@ -260,6 +260,43 @@ async function api(request, env) {
     await roomBroadcast(env, conversationId, { type: "message", message });
     return json({ message }, 201);
   }
+
+  const pollsRoute=path.match(/^\/api\/conversations\/([^/]+)\/polls$/);
+  if(pollsRoute&&method==="POST"){
+    const cid=pollsRoute[1];if(!(await member(env,cid,user.id)))return fail("Conversation not found.",404);
+    const data=await body(request),question=String(data?.question||"").trim(),options=Array.isArray(data?.options)?data.options.map(x=>String(x).trim()).filter(Boolean):[];
+    if(question.length<1||question.length>300||options.length<2||options.length>10||options.some(x=>x.length>100)||new Set(options.map(x=>x.toLowerCase())).size!==options.length)return fail("Polls need a question and 2–10 unique options (100 characters each).");
+    const pollId=id(),messageId=id(),createdAt=new Date().toISOString(),expiry=await env.DB.prepare("SELECT disappearing_seconds FROM conversations WHERE id=?").bind(cid).first(),expires=expiry?.disappearing_seconds?new Date(Date.now()+Number(expiry.disappearing_seconds)*1000).toISOString():null;
+    const msg={id:messageId,conversation_id:cid,sender_id:user.id,body:question,created_at:createdAt,username:user.username,display_name:user.display_name,poll_id:pollId,is_poll:true};
+    await env.DB.batch([env.DB.prepare("INSERT INTO messages(id,conversation_id,sender_id,body,created_at,expires_at,poll_id) VALUES(?,?,?,?,?,?,?)").bind(messageId,cid,user.id,question,createdAt,expires,pollId),env.DB.prepare("INSERT INTO polls(id,conversation_id,message_id,question,multiple_choice,created_by) VALUES(?,?,?,?,?,?)").bind(pollId,cid,messageId,question,data.multipleChoice?1:0,user.id),...options.map((v,i)=>env.DB.prepare("INSERT INTO poll_options(id,poll_id,option_text,position) VALUES(?,?,?,?)").bind(id(),pollId,v,i))]);
+    await env.DB.prepare("UPDATE conversations SET updated_at=? WHERE id=?").bind(createdAt,cid).run();
+    await roomBroadcast(env,cid,{type:"message",message:msg});return json({message:msg,pollId},201);
+  }
+  const voteRoute=path.match(/^\/api\/polls\/([^/]+)\/votes$/);
+  if(voteRoute&&method==="GET"){
+    const poll=await env.DB.prepare("SELECT id,conversation_id,question,multiple_choice,created_by FROM polls WHERE id=?").bind(voteRoute[1]).first();
+    if(!poll||!(await member(env,poll.conversation_id,user.id)))return fail("Poll not found.",404);
+    const options=await env.DB.prepare("SELECT o.id,o.option_text,o.position,COUNT(v.user_id) AS votes,EXISTS(SELECT 1 FROM poll_votes mine WHERE mine.option_id=o.id AND mine.user_id=?) AS selected FROM poll_options o LEFT JOIN poll_votes v ON v.option_id=o.id WHERE o.poll_id=? GROUP BY o.id ORDER BY o.position").bind(user.id,poll.id).all();
+    const total=await env.DB.prepare("SELECT COUNT(DISTINCT user_id) AS n FROM poll_votes WHERE poll_id=?").bind(poll.id).first();return json({poll,options:options.results||[],total:total.n||0});
+  }
+  if(voteRoute&&method==="POST"){
+    const poll=await env.DB.prepare("SELECT id,conversation_id,multiple_choice FROM polls WHERE id=?").bind(voteRoute[1]).first();
+    if(!poll||!(await member(env,poll.conversation_id,user.id)))return fail("Poll not found.",404);
+    const data=await body(request),ids=[...new Set((Array.isArray(data?.optionIds)?data.optionIds:[]).map(String))];
+    if(!ids.length||ids.length>(poll.multiple_choice?10:1))return fail("Choose a valid number of options.");
+    const placeholders=ids.map(()=>"?").join(","),valid=await env.DB.prepare("SELECT COUNT(*) AS n FROM poll_options WHERE poll_id=? AND id IN ("+placeholders+")").bind(poll.id,...ids).first();
+    if(valid.n!==ids.length)return fail("Invalid poll option.");
+    await env.DB.prepare("DELETE FROM poll_votes WHERE poll_id=? AND user_id=?").bind(poll.id,user.id).run();
+    await env.DB.batch(ids.map(optionId=>env.DB.prepare("INSERT INTO poll_votes(poll_id,option_id,user_id) VALUES(?,?,?)").bind(poll.id,optionId,user.id)));
+    await roomBroadcast(env,poll.conversation_id,{type:"poll_updated",pollId:poll.id});return json({ok:true});
+  }
+  const pushRoute=path==="/api/push/subscriptions";
+  if(pushRoute&&method==="POST"){
+    const data=await body(request),sub=data?.subscription;
+    if(!sub?.endpoint||!sub?.keys?.p256dh||!sub?.keys?.auth||String(sub.endpoint).length>2048)return fail("Invalid push subscription.");
+    await env.DB.prepare("INSERT INTO push_subscriptions(id,user_id,endpoint,p256dh,auth) VALUES(?,?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET user_id=excluded.user_id,p256dh=excluded.p256dh,auth=excluded.auth").bind(id(),user.id,sub.endpoint,sub.keys.p256dh,sub.keys.auth).run();return json({ok:true});
+  }
+  if(pushRoute&&method==="DELETE"){const data=await body(request);if(data?.endpoint)await env.DB.prepare("DELETE FROM push_subscriptions WHERE user_id=? AND endpoint=?").bind(user.id,String(data.endpoint)).run();return json({ok:true});}
 
   const messageAction = path.match(/^\/api\/messages\/([^/]+)$/);
   if (messageAction && method === "PATCH") {
