@@ -328,7 +328,7 @@ async function api(request, env) {
   }
 
 
-  // ---- Milestone 1: R2 attachments and voice notes ----
+  // ---- No-card D1 attachments and voice notes ----
   const attachmentUpload = path.match(/^\/api\/conversations\/([^/]+)\/attachments$/);
   if (attachmentUpload && method === "POST") {
     const conversationId=attachmentUpload[1];
