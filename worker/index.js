@@ -110,7 +110,8 @@ async function api(request, env) {
       return json({ user: { id: userId, username, display_name: displayName, about: "" } }, 201, { "set-cookie": sessionCookie(token) });
     } catch (error) {
       console.error("Chatoid registration failed at stage " + stage + ":", error);
-      return fail("Registration failed during " + stage + ". Please check the Cloudflare Worker logs and try again.", 500);
+      const detail = String(error?.name || "Error") + ": " + String(error?.message || "Unknown failure").slice(0, 220);
+      return fail("Registration failed during " + stage + " (" + detail + ").", 500);
     }
   }
 
