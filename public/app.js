@@ -50,7 +50,7 @@
     const query=$("search").value.trim().toLowerCase();
     const rows=state.conversations.filter(c=>conversationName(c).toLowerCase().includes(query)||(c.other_username||"").toLowerCase().includes(query));
     $("threads").innerHTML=rows.map(c=>{
-      const name=conversationName(c), preview=c.last_message|| (c.type==="group"?"Group conversation":"Start a conversation");
+      const name=conversationName(c), preview=c.last_message|| (c.type==="group"?"Group conversation":"Start a conversation"), unread=Number(c.unread_count||0);
       return '<div class="thread '+(state.active?.id===c.id?'selected':'')+'" data-id="'+c.id+'"><div class="avatar">'+initials(name)+'</div><div class="thread-copy"><b>'+escapeHTML(name)+'</b><small>'+escapeHTML(preview)+'</small></div><span class="thread-meta">'+(c.type==="group"?c.member_count+" members":"")+'</span>'+(unread?'<span class="unread-count">'+unread+'</span>':'')+'</div>';
     }).join("")||'<p class="empty-list">No conversations here yet.<br>Start a new chat to say hello.</p>';
   }
@@ -77,7 +77,7 @@
       if(data.type==="message_deleted"&&data.messageId){document.querySelector('[data-message="'+data.messageId+'"]')?.remove();}
       if(data.type==="reactions_updated"){const node=document.querySelector('[data-message="'+data.messageId+'"]');if(node)renderReactionSummary(node,data.reactions||[]);}
       if(data.type==="read"&&data.userId!==state.user.id){document.querySelectorAll(".message.mine .message-meta").forEach(meta=>{if(!meta.textContent.includes("✓✓"))meta.textContent=meta.textContent.replace(" · ✓"," · ✓✓");});}
-      if(data.type==="pins_updated")loadPins();if(data.type==="group_updated")loadConversations();
+      if(data.type==="pins_updated")loadPins();if(data.type==="group_updated"){loadConversations();if(state.active?.type==="group")loadGroupManagement();}
       if(data.type==="presence_snapshot"){state.onlineUsers=new Set((data.users||[]).map(person=>person.userId));if(state.active?.type==="direct")$("chat-subtitle").textContent=state.onlineUsers.has(state.active.other_user_id)?"Online":"Offline";}
       if(data.type==="presence"){if(data.online)state.onlineUsers.add(data.userId);else state.onlineUsers.delete(data.userId);if(state.active?.type==="direct"&&data.userId!==state.user.id)$("chat-subtitle").textContent=data.online?"Online":"Offline";}
       if(data.type==="typing"&&data.userId!==state.user.id){if(data.active)state.typingUsers.set(data.userId,data.displayName||data.username||"Someone");else state.typingUsers.delete(data.userId);const names=[...state.typingUsers.values()];$("typing").textContent=names.length===1?names[0]+" is typing…":names.length===2?names.join(" and ")+" are typing…":names.length>2?names.length+" people are typing…":"";$("typing").classList.toggle("hidden",names.length===0);}
