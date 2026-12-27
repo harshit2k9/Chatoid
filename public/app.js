@@ -1,6 +1,6 @@
 (() => {
   const $ = id => document.getElementById(id);
-  const state = { user:null, conversations:[], active:null, socket:null, mode:"login", searchTimer:null, people:[], selectedMembers:new Set(), typingTimer:null, typingUsers:new Set() };
+  const state = { user:null, conversations:[], active:null, socket:null, mode:"login", searchTimer:null, people:[], selectedMembers:new Set(), typingTimer:null, typingUsers:new Map() };
   const initials = value => (value || "?").split(/\s+/).slice(0,2).map(x=>x[0]).join("").toUpperCase();
   const toast = message => { const el=$("toast"); el.textContent=message; el.style.display="block"; clearTimeout(toast.timer); toast.timer=setTimeout(()=>el.style.display="none",2800); };
   const api = async (path, options={}) => {
@@ -64,7 +64,7 @@
     $("chat-subtitle").textContent=conversation.type==="group"?conversation.member_count+" members":"@"+(conversation.other_username||"private chat");
     renderThreads();await loadMessages();connectSocket();api("/conversations/"+id+"/read",{method:"POST"}).catch(()=>{});
   }
-  function closeSocket(){if(state.socket){state.socket.close();state.socket=null;}state.typingUsers.clear();$("typing").classList.add("hidden");}
+  function closeSocket(){if(state.socket){state.socket.close();state.socket=null;}state.typingUsers.clear();$("typing").classList.add("hidden");$("typing").textContent="";}
   function connectSocket(){
     closeSocket();if(!state.active)return;
     const protocol=location.protocol==="https:"?"wss:":"ws:";
@@ -73,7 +73,7 @@
     socket.onmessage=event=>{
       let data;try{data=JSON.parse(event.data)}catch{return}
       if(data.type==="message"&&data.message){if(!document.querySelector("[data-message=\'"+data.message.id+"\']"))appendMessage(data.message);loadConversations();}
-      if(data.type==="typing"&&data.userId!==state.user.id){if(data.active)state.typingUsers.add(data.userId);else state.typingUsers.delete(data.userId);$("typing").classList.toggle("hidden",state.typingUsers.size===0);}
+      if(data.type==="typing"&&data.userId!==state.user.id){if(data.active)state.typingUsers.set(data.userId,data.displayName||data.username||"Someone");else state.typingUsers.delete(data.userId);const names=[...state.typingUsers.values()];$("typing").textContent=names.length===1?names[0]+" is typing…":names.length===2?names.join(" and ")+" are typing…":names.length>2?names.length+" people are typing…":"";$("typing").classList.toggle("hidden",names.length===0);}
     };
     socket.onclose=()=>{if(state.socket===socket&&state.active)setTimeout(()=>{if(state.active)connectSocket()},2500)};
   }
