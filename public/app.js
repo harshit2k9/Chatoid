@@ -93,9 +93,9 @@
   }
   async function sendMessage(event){
     event.preventDefault();const text=$("message").value.trim();if(!text||!state.active)return;
-    const button=$(".send-btn");button.disabled=true;
+    const button=$("send-button");if(button)button.disabled=true;
     try{const data=await api("/conversations/"+state.active.id+"/messages",{method:"POST",body:JSON.stringify({body:text})});$("message").value="";appendMessage(data.message);api("/conversations/"+state.active.id+"/read",{method:"POST"}).catch(()=>{});sendTyping(false);loadConversations();}
-    catch(error){toast(error.message);}finally{button.disabled=false;$("message").focus();}
+    catch(error){toast(error.message);}finally{if(button)button.disabled=false;$("message").focus();}
   }
   function sendTyping(active){if(state.socket?.readyState===WebSocket.OPEN)state.socket.send(JSON.stringify({type:"typing",active}));}
   async function searchPeople(query,target){
