@@ -169,10 +169,11 @@ async function api(request, env) {
           WHERE m.conversation_id=c.id AND m.user_id != ? LIMIT 1) AS other_user_id,
         (SELECT body FROM messages WHERE conversation_id=c.id ORDER BY created_at DESC LIMIT 1) AS last_message,
         (SELECT created_at FROM messages WHERE conversation_id=c.id ORDER BY created_at DESC LIMIT 1) AS last_message_at,
-        (SELECT COUNT(*) FROM members WHERE conversation_id=c.id) AS member_count
+        (SELECT COUNT(*) FROM members WHERE conversation_id=c.id) AS member_count,
+        (SELECT COUNT(*) FROM messages msg WHERE msg.conversation_id=c.id AND msg.sender_id!=? AND msg.created_at>COALESCE((SELECT last_read_at FROM members WHERE conversation_id=c.id AND user_id=?),'1970-01-01T00:00:00Z')) AS unread_count
       FROM conversations c JOIN members mine ON mine.conversation_id=c.id
       WHERE mine.user_id=? ORDER BY COALESCE(last_message_at,c.updated_at) DESC
-    `).bind(user.id, user.id, user.id, user.id).all();
+    `).bind(user.id, user.id, user.id, user.id, user.id, user.id).all();
     return json({ conversations: result.results || [] });
   }
 
@@ -245,6 +246,8 @@ async function api(request, env) {
     await env.DB.prepare("INSERT INTO messages (id,conversation_id,sender_id,body,created_at,reply_to_id) VALUES (?,?,?,?,?,?)")
       .bind(message.id, conversationId, user.id, text, message.created_at, replyToId).run();
     await env.DB.prepare("UPDATE conversations SET updated_at=? WHERE id=?").bind(message.created_at, conversationId).run();
+    const recipients=await env.DB.prepare("SELECT user_id FROM members WHERE conversation_id=? AND user_id!=?").bind(conversationId,user.id).all();
+    if(recipients.results?.length)await env.DB.batch(recipients.results.map(row=>env.DB.prepare("INSERT INTO notifications(id,user_id,conversation_id,actor_id,kind,payload) VALUES(?,?,?,?,?,?)").bind(id(),row.user_id,conversationId,user.id,"message",JSON.stringify({messageId:message.id,preview:text.slice(0,120)}))));
     await roomBroadcast(env, conversationId, { type: "message", message });
     return json({ message }, 201);
   }
