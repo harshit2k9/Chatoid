@@ -165,12 +165,14 @@ async function api(request, env) {
           WHERE m.conversation_id=c.id AND m.user_id != ? LIMIT 1) AS other_name,
         (SELECT u.username FROM members m JOIN users u ON u.id=m.user_id
           WHERE m.conversation_id=c.id AND m.user_id != ? LIMIT 1) AS other_username,
+        (SELECT u.id FROM members m JOIN users u ON u.id=m.user_id
+          WHERE m.conversation_id=c.id AND m.user_id != ? LIMIT 1) AS other_user_id,
         (SELECT body FROM messages WHERE conversation_id=c.id ORDER BY created_at DESC LIMIT 1) AS last_message,
         (SELECT created_at FROM messages WHERE conversation_id=c.id ORDER BY created_at DESC LIMIT 1) AS last_message_at,
         (SELECT COUNT(*) FROM members WHERE conversation_id=c.id) AS member_count
       FROM conversations c JOIN members mine ON mine.conversation_id=c.id
       WHERE mine.user_id=? ORDER BY COALESCE(last_message_at,c.updated_at) DESC
-    `).bind(user.id, user.id, user.id).all();
+    `).bind(user.id, user.id, user.id, user.id).all();
     return json({ conversations: result.results || [] });
   }
 
