@@ -200,3 +200,18 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px soli
 :root[data-theme="light"] .person-row button{background:#e1f4e8;color:#176c45}
 :root[data-theme="light"] .toast{background:#145c3d;color:#fff}
 @media(max-width:760px){.message-actions{display:flex;position:static;justify-content:flex-end;margin-top:2px;padding:0;border:0;box-shadow:none;background:transparent}.message-actions button{padding:3px 5px}.message-search-bar{padding:8px 12px}}
+
+:root[data-theme="light"] .sidebar{background:#f8fcf9}
+:root[data-theme="light"] .side-search{background:#edf5f0}
+:root[data-theme="light"] .welcome-art{background:linear-gradient(145deg,#d5f1df,#eff9f2);color:#128b58;border-color:#c6e8d2}
+:root[data-theme="light"] .auth-foot{color:#668174}
+:root[data-theme="light"] .auth-note{color:#668174}
+:root[data-theme="light"] .auth-tabs button.active{color:#fff}
+:root[data-theme="light"] .primary{color:#fff;background:linear-gradient(135deg,#159b62,#087b4d)}
+:root[data-theme="light"] .send-btn{color:#fff;background:linear-gradient(135deg,#159b62,#087b4d)}
+:root[data-theme="light"] .section-label{color:#668174}
+:root[data-theme="light"] .empty-list{color:#668174}
+:root[data-theme="light"] .typing{color:#128b58}
+:root[data-theme="light"] .eyebrow{color:#128b58}
+:root[data-theme="light"] .auth-shell:before{background:radial-gradient(circle,rgba(33,190,130,.12),transparent 68%)}
+:root[data-theme="light"] .auth-shell:after{background:radial-gradient(circle,rgba(19,128,95,.08),transparent 68%)}
