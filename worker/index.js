@@ -160,7 +160,7 @@ async function api(request, env) {
 
   if (path === "/api/conversations" && method === "GET") {
     const result = await env.DB.prepare(`
-      SELECT c.id, c.type, c.title, c.created_at, c.updated_at,
+      SELECT c.id, c.type, c.title, c.description, c.created_at, c.updated_at,
         (SELECT u.display_name FROM members m JOIN users u ON u.id=m.user_id
           WHERE m.conversation_id=c.id AND m.user_id != ? LIMIT 1) AS other_name,
         (SELECT u.username FROM members m JOIN users u ON u.id=m.user_id
