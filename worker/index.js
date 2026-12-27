@@ -251,7 +251,7 @@ async function api(request, env) {
   if (messageAction && method === "PATCH") {
     const messageId=messageAction[1],data=await body(request),text=String(data?.body||"").trim();
     if(!text||text.length>10000)return fail("Messages must contain 1–10,000 characters.");
-    const message=await env.DB.prepare("SELECT id,conversation_id,sender_id FROM messages WHERE id=?").bind(messageId).first();
+    const message=await env.DB.prepare("SELECT id,conversation_id,sender_id,created_at,reply_to_id,is_forwarded FROM messages WHERE id=?").bind(messageId).first();
     if(!message||message.sender_id!==user.id||!(await member(env,message.conversation_id,user.id)))return fail("Message not found or cannot be edited.",404);
     const editedAt=new Date().toISOString();
     await env.DB.prepare("UPDATE messages SET body=?,edited_at=? WHERE id=?").bind(text,editedAt,messageId).run();
