@@ -214,9 +214,15 @@ async function api(request, env) {
     if (!(await member(env, conversationId, user.id))) return fail("Conversation not found.", 404);
     const before = url.searchParams.get("before");
     const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || 60), 1), 100);
+    const select = `SELECT m.id,m.body,m.created_at,m.sender_id,m.reply_to_id,m.edited_at,u.username,u.display_name,
+      r.body AS reply_body, ru.display_name AS reply_sender,
+      (SELECT group_concat(emoji || ':' || n, '|') FROM (SELECT emoji,COUNT(*) AS n FROM message_reactions WHERE message_id=m.id GROUP BY emoji)) AS reaction_summary,
+      (SELECT COUNT(*) FROM members other WHERE other.conversation_id=m.conversation_id AND other.user_id != m.sender_id AND other.last_read_at >= m.created_at) AS read_count,
+      (SELECT COUNT(*) FROM members other WHERE other.conversation_id=m.conversation_id AND other.user_id != m.sender_id) AS recipient_count
+      FROM messages m JOIN users u ON u.id=m.sender_id LEFT JOIN messages r ON r.id=m.reply_to_id LEFT JOIN users ru ON ru.id=r.sender_id WHERE m.conversation_id=?`;
     const result = before
-      ? await env.DB.prepare(`SELECT m.id,m.body,m.created_at,m.sender_id,u.username,u.display_name FROM messages m JOIN users u ON u.id=m.sender_id WHERE m.conversation_id=? AND m.created_at < ? ORDER BY m.created_at DESC LIMIT ?`).bind(conversationId, before, limit).all()
-      : await env.DB.prepare(`SELECT m.id,m.body,m.created_at,m.sender_id,u.username,u.display_name FROM messages m JOIN users u ON u.id=m.sender_id WHERE m.conversation_id=? ORDER BY m.created_at DESC LIMIT ?`).bind(conversationId, limit).all();
+      ? await env.DB.prepare(select + " AND m.created_at < ? ORDER BY m.created_at DESC LIMIT ?").bind(conversationId, before, limit).all()
+      : await env.DB.prepare(select + " ORDER BY m.created_at DESC LIMIT ?").bind(conversationId, limit).all();
     return json({ messages: (result.results || []).reverse() });
   }
 
@@ -233,6 +239,50 @@ async function api(request, env) {
     await env.DB.prepare("UPDATE conversations SET updated_at=? WHERE id=?").bind(message.created_at, conversationId).run();
     await roomBroadcast(env, conversationId, { type: "message", message });
     return json({ message }, 201);
+  }
+
+  const messageAction = path.match(/^\\/api\\/messages\\/([^/]+)$/);
+  if (messageAction && method === "PATCH") {
+    const messageId=messageAction[1],data=await body(request),text=String(data?.body||"").trim();
+    if(!text||text.length>10000)return fail("Messages must contain 1–10,000 characters.");
+    const message=await env.DB.prepare("SELECT id,conversation_id,sender_id FROM messages WHERE id=?").bind(messageId).first();
+    if(!message||message.sender_id!==user.id||!(await member(env,message.conversation_id,user.id)))return fail("Message not found or cannot be edited.",404);
+    const editedAt=new Date().toISOString();
+    await env.DB.prepare("UPDATE messages SET body=?,edited_at=? WHERE id=?").bind(text,editedAt,messageId).run();
+    const updated={...message,body:text,edited_at:editedAt,sender_id:user.id,username:user.username,display_name:user.display_name};
+    await roomBroadcast(env,message.conversation_id,{type:"message_updated",message:updated});
+    return json({message:updated});
+  }
+  if (messageAction && method === "DELETE") {
+    const messageId=messageAction[1],message=await env.DB.prepare("SELECT id,conversation_id,sender_id FROM messages WHERE id=?").bind(messageId).first();
+    if(!message||message.sender_id!==user.id||!(await member(env,message.conversation_id,user.id)))return fail("Message not found or cannot be deleted.",404);
+    await env.DB.prepare("DELETE FROM messages WHERE id=?").bind(messageId).run();
+    await roomBroadcast(env,message.conversation_id,{type:"message_deleted",messageId,conversationId:message.conversation_id});
+    return json({ok:true});
+  }
+  const reactionMatch=path.match(/^\\/api\\/messages\\/([^/]+)\\/reactions$/);
+  if(reactionMatch&&method==="POST"){
+    const messageId=reactionMatch[1],data=await body(request),emoji=String(data?.emoji||"");
+    if(!["👍","❤️","😂","😮","😢","🔥"].includes(emoji))return fail("Unsupported reaction.");
+    const message=await env.DB.prepare("SELECT id,conversation_id FROM messages WHERE id=?").bind(messageId).first();
+    if(!message||!(await member(env,message.conversation_id,user.id)))return fail("Message not found.",404);
+    const exists=await env.DB.prepare("SELECT 1 FROM message_reactions WHERE message_id=? AND user_id=? AND emoji=?").bind(messageId,user.id,emoji).first();
+    if(exists)await env.DB.prepare("DELETE FROM message_reactions WHERE message_id=? AND user_id=? AND emoji=?").bind(messageId,user.id,emoji).run();
+    else await env.DB.prepare("INSERT INTO message_reactions(message_id,user_id,emoji) VALUES(?,?,?)").bind(messageId,user.id,emoji).run();
+    const rows=await env.DB.prepare("SELECT emoji,COUNT(*) AS count FROM message_reactions WHERE message_id=? GROUP BY emoji").bind(messageId).all();
+    await roomBroadcast(env,message.conversation_id,{type:"reactions_updated",messageId,reactions:rows.results||[]});
+    return json({reactions:rows.results||[]});
+  }
+  if(path==="/api/messages/forward"&&method==="POST"){
+    const data=await body(request),messageId=String(data?.messageId||""),targetId=String(data?.conversationId||"");
+    if(!await member(env,targetId,user.id))return fail("Destination conversation not found.",404);
+    const source=await env.DB.prepare("SELECT body FROM messages WHERE id=?").bind(messageId).first();
+    if(!source)return fail("Original message not found.",404);
+    const newMessage={id:id(),conversation_id:targetId,sender_id:user.id,body:source.body,created_at:new Date().toISOString(),username:user.username,display_name:user.display_name,forwarded:true};
+    await env.DB.prepare("INSERT INTO messages(id,conversation_id,sender_id,body,created_at) VALUES(?,?,?,?,?)").bind(newMessage.id,targetId,user.id,source.body,newMessage.created_at).run();
+    await env.DB.prepare("UPDATE conversations SET updated_at=? WHERE id=?").bind(newMessage.created_at,targetId).run();
+    await roomBroadcast(env,targetId,{type:"message",message:newMessage});
+    return json({message:newMessage},201);
   }
 
   const readMatch2 = path.match(/^\/api\/conversations\/([^/]+)\/read$/);
