@@ -226,7 +226,9 @@ async function api(request, env) {
     const result = before
       ? await env.DB.prepare(select + " AND m.created_at < ? ORDER BY m.created_at DESC LIMIT ?").bind(conversationId, before, limit).all()
       : await env.DB.prepare(select + " ORDER BY m.created_at DESC LIMIT ?").bind(conversationId, limit).all();
-    return json({ messages: (result.results || []).reverse() });
+    const messages=(result.results||[]).reverse();
+    for(const item of messages){const files=await env.DB.prepare("SELECT id,filename,content_type,size_bytes FROM attachments WHERE message_id=?").bind(item.id).all();item.attachments=(files.results||[]).map(file=>({...file,url:"/api/attachments/"+file.id}));}
+    return json({ messages });
   }
 
   const sendMatch = path.match(/^\/api\/conversations\/([^/]+)\/messages$/);
