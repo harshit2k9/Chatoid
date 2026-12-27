@@ -118,7 +118,7 @@
     const react=document.createElement("button");react.textContent="☺";react.title="React";react.onclick=()=>showReactionPicker(message.id);
     actions.append(reply,react);
     if(message.sender_id===state.user.id){const edit=document.createElement("button");edit.textContent="Edit";edit.onclick=()=>editMessage(message);const del=document.createElement("button");del.textContent="Delete";del.onclick=()=>deleteMessage(message.id);actions.append(edit,del);}
-    const forward=document.createElement("button");forward.textContent="Forward";forward.onclick=()=>forwardMessage(message.id);actions.append(forward);el.append(actions);
+    const forward=document.createElement("button");forward.textContent="Forward";forward.onclick=()=>forwardMessage(message.id);actions.append(forward);el.append(actions);el.addEventListener("contextmenu",event=>{event.preventDefault();showMessageMenu(message,event.clientX,event.clientY);});
     if(message.reaction_summary){const reactions=message.reaction_summary.split("|").filter(Boolean).map(x=>{const [emoji,count]=x.split(":");return {emoji,count:Number(count)};});renderReactionSummary(el,reactions);}
     return el;
   }
@@ -289,5 +289,7 @@
     $("message").oninput=()=>{sendTyping(true);clearTimeout(state.typingTimer);state.typingTimer=setTimeout(()=>sendTyping(false),1200);};
     if("serviceWorker" in navigator)navigator.serviceWorker.register("/sw.js").catch(()=>{});
   }
-  document.addEventListener("click",event=>{if(!event.target.closest("#context-menu"))$("context-menu").classList.add("hidden");});\n  document.addEventListener("keydown",event=>{if(event.key==="Escape")$("context-menu").classList.add("hidden");});\n  document.addEventListener("DOMContentLoaded",()=>{bind();setMode("login");try{applyTheme(localStorage.getItem("chatoid-theme")||"dark");}catch{applyTheme("dark");}boot();});
+  document.addEventListener("click",event=>{if(!event.target.closest("#context-menu"))$("context-menu").classList.add("hidden");});
+  document.addEventListener("keydown",event=>{if(event.key==="Escape")$("context-menu").classList.add("hidden");});
+  document.addEventListener("DOMContentLoaded",()=>{bind();setMode("login");try{applyTheme(localStorage.getItem("chatoid-theme")||"dark");}catch{applyTheme("dark");}boot();});
 })();
