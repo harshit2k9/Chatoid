@@ -325,7 +325,8 @@
       await loadConversations();$("info-dialog").close();toast("Chat settings saved.");
     }catch(error){toast(error.message);}
   }
-\n  function openProfile(){$("profile-name").value=state.user.display_name;$("profile-about").value=state.user.about||"";$("profile-dialog").showModal();}
+
+  function openProfile(){$("profile-name").value=state.user.display_name;$("profile-about").value=state.user.about||"";$("profile-dialog").showModal();}
   async function saveProfile(){
     try{const data=await api("/me",{method:"PATCH",body:JSON.stringify({displayName:$("profile-name").value,about:$("profile-about").value})});state.user=data.user;$("my-name").textContent=state.user.display_name;$("me-avatar").textContent=initials(state.user.display_name);$("profile-dialog").close();toast("Profile updated.");}
     catch(error){toast(error.message);}
