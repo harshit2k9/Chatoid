@@ -72,6 +72,10 @@ async function api(request, env) {
   if (path === "/api/health") return json({ ok: true, service: "chatoid-api" });
 
   if (path === "/api/auth/register" && method === "POST") {
+    if (!env.JWT_SECRET || String(env.JWT_SECRET).length < 32) {
+      console.error("Registration blocked: JWT_SECRET is missing or shorter than 32 characters.");
+      return fail("Authentication is not configured correctly on the server. Please try again later.", 503);
+    }
     const data = await body(request);
     if (!data) return fail("Invalid request body.");
     const username = String(data.username || "").trim().toLowerCase();
@@ -86,12 +90,23 @@ async function api(request, env) {
     try {
       await env.DB.prepare("INSERT INTO users (id, username, display_name, password_hash, password_salt) VALUES (?, ?, ?, ?, ?)")
         .bind(userId, username, displayName, hash, salt).run();
-    } catch { return fail("That username is already taken.", 409); }
+    } catch (error) {
+      console.error("Chatoid registration database insert failed:", error);
+      const message = String(error?.message || "");
+      if (/unique constraint failed: users\.username/i.test(message) || /constraint failed.*users\.username/i.test(message)) {
+        return fail("That username is already taken.", 409);
+      }
+      return fail("Could not create your account because of a database error. Please try again later.", 500);
+    }
     const token = await sign({ sub: userId, exp: Math.floor(Date.now() / 1000) + 604800 }, env.JWT_SECRET);
     return json({ user: { id: userId, username, display_name: displayName, about: "" } }, 201, { "set-cookie": sessionCookie(token) });
   }
 
   if (path === "/api/auth/login" && method === "POST") {
+    if (!env.JWT_SECRET || String(env.JWT_SECRET).length < 32) {
+      console.error("Login blocked: JWT_SECRET is missing or shorter than 32 characters.");
+      return fail("Authentication is not configured correctly on the server. Please try again later.", 503);
+    }
     const data = await body(request);
     if (!data) return fail("Invalid request body.");
     const username = String(data.username || "").trim().toLowerCase();
