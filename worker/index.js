@@ -281,12 +281,21 @@ async function api(request, env) {
   }
   if(path==="/api/messages/forward"&&method==="POST"){
     const data=await body(request),messageId=String(data?.messageId||""),targetId=String(data?.conversationId||"");
-    if(!await member(env,targetId,user.id))return fail("Destination conversation not found.",404);
-    const source=await env.DB.prepare("SELECT body,conversation_id FROM messages WHERE id=?").bind(messageId).first();
-    if(!source || !(await member(env,source.conversation_id,user.id)))return fail("Original message not found.",404);
-    const newMessage={id:id(),conversation_id:targetId,sender_id:user.id,body:source.body,created_at:new Date().toISOString(),username:user.username,display_name:user.display_name,forwarded:true};
-    await env.DB.prepare("INSERT INTO messages(id,conversation_id,sender_id,body,created_at,is_forwarded) VALUES(?,?,?,?,?,1)").bind(newMessage.id,targetId,user.id,source.body,newMessage.created_at).run();
-    await env.DB.prepare("UPDATE conversations SET updated_at=? WHERE id=?").bind(newMessage.created_at,targetId).run();
+    if(!messageId||!targetId)return fail("Choose a message and destination chat.");
+    if(!(await member(env,targetId,user.id)))return fail("You are no longer a member of the destination conversation.",404);
+    const source=await env.DB.prepare("SELECT id,body,conversation_id FROM messages WHERE id=?").bind(messageId).first();
+    if(!source)return fail("The original message could not be found.",404);
+    if(!(await member(env,source.conversation_id,user.id)))return fail("You cannot forward a message from a chat you no longer belong to.",403);
+    const createdAt=new Date().toISOString(),newId=id();
+    try{
+      await env.DB.prepare("INSERT INTO messages(id,conversation_id,sender_id,body,created_at,is_forwarded) VALUES(?,?,?,?,?,1)").bind(newId,targetId,user.id,source.body,createdAt).run();
+      await env.DB.prepare("UPDATE conversations SET updated_at=? WHERE id=?").bind(createdAt,targetId).run();
+    }catch(error){
+      console.error("Chatoid forwarding failed:",error);
+      if(/no such column: is_forwarded/i.test(String(error?.message||"")))return fail("Database update required: apply migration 0002_message_features.sql before forwarding.",503);
+      return fail("The message could not be forwarded. Please try again.",500);
+    }
+    const newMessage={id:newId,conversation_id:targetId,sender_id:user.id,body:source.body,created_at:createdAt,username:user.username,display_name:user.display_name,forwarded:true,is_forwarded:1};
     await roomBroadcast(env,targetId,{type:"message",message:newMessage});
     return json({message:newMessage},201);
   }
