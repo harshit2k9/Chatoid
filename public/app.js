@@ -1,6 +1,6 @@
 (() => {
   const $ = id => document.getElementById(id);
-  const state = { user:null, conversations:[], active:null, socket:null, mode:"login", searchTimer:null, people:[], selectedMembers:new Set(), typingTimer:null, typingUsers:new Map(), replyTo:null, loadingOlder:false, hasOlder:true, actionMessage:null, pendingConfirm:null, theme:"dark" };
+  const state = { user:null, conversations:[], active:null, socket:null, mode:"login", searchTimer:null, people:[], selectedMembers:new Set(), typingTimer:null, typingUsers:new Map(), onlineUsers:new Set(), replyTo:null, loadingOlder:false, hasOlder:true, actionMessage:null, pendingConfirm:null, theme:"dark" };
   const initials = value => (value || "?").split(/\s+/).slice(0,2).map(x=>x[0]).join("").toUpperCase();
   const toast = message => { const el=$("toast"); el.textContent=message; el.style.display="block"; clearTimeout(toast.timer); toast.timer=setTimeout(()=>el.style.display="none",2800); };
   const api = async (path, options={}) => {
@@ -61,7 +61,7 @@
     $("welcome").classList.add("hidden");$("chat-view").classList.remove("hidden");$("app").classList.add("chat-open");
     const name=conversationName(conversation);
     $("chat-title").textContent=name;$("chat-avatar").textContent=initials(name);
-    $("chat-subtitle").textContent=conversation.type==="group"?conversation.member_count+" members":"@"+(conversation.other_username||"private chat");
+    $("chat-subtitle").textContent=conversation.type==="group"?conversation.member_count+" members":"Offline";
     renderThreads();await loadMessages();connectSocket();api("/conversations/"+id+"/read",{method:"POST"}).catch(()=>{});
   }
   function closeSocket(){if(state.socket){state.socket.close();state.socket=null;}state.typingUsers.clear();$("typing").classList.add("hidden");$("typing").textContent="";}
@@ -77,6 +77,8 @@
       if(data.type==="message_deleted"&&data.messageId){document.querySelector('[data-message="'+data.messageId+'"]')?.remove();}
       if(data.type==="reactions_updated"){const node=document.querySelector('[data-message="'+data.messageId+'"]');if(node)renderReactionSummary(node,data.reactions||[]);}
       if(data.type==="read"&&data.userId!==state.user.id){document.querySelectorAll(".message.mine .message-meta").forEach(meta=>{if(!meta.textContent.includes("✓✓"))meta.textContent=meta.textContent.replace(" · ✓"," · ✓✓");});}
+      if(data.type==="presence_snapshot"){state.onlineUsers=new Set((data.users||[]).map(person=>person.userId));if(state.active?.type==="direct")$("chat-subtitle").textContent=state.onlineUsers.has(state.active.other_user_id)?"Online":"Offline";}
+      if(data.type==="presence"){if(data.online)state.onlineUsers.add(data.userId);else state.onlineUsers.delete(data.userId);if(state.active?.type==="direct"&&data.userId!==state.user.id)$("chat-subtitle").textContent=data.online?"Online":"Offline";}
       if(data.type==="typing"&&data.userId!==state.user.id){if(data.active)state.typingUsers.set(data.userId,data.displayName||data.username||"Someone");else state.typingUsers.delete(data.userId);const names=[...state.typingUsers.values()];$("typing").textContent=names.length===1?names[0]+" is typing…":names.length===2?names.join(" and ")+" are typing…":names.length>2?names.length+" people are typing…":"";$("typing").classList.toggle("hidden",names.length===0);}
     };
     socket.onclose=()=>{if(state.socket===socket&&state.active)setTimeout(()=>{if(state.active)connectSocket()},2500)};
@@ -192,7 +194,7 @@
     add("Reply",()=>setReply(message));add("React",()=>showReactionPicker(message.id));
     if(message.sender_id===state.user.id){add("Edit",()=>editMessage(message));add("Delete",()=>deleteMessage(message.id));}
     add("Forward",()=>forwardMessage(message.id));
-    menu.style.left=Math.min(x,innerWidth-190)+"px";menu.style.top=Math.min(y,innerHeight-menu.offsetHeight-20)+"px";menu.classList.remove("hidden");
+    menu.classList.remove("hidden");menu.style.left=Math.max(8,Math.min(x,innerWidth-menu.offsetWidth-8))+"px";menu.style.top=Math.max(8,Math.min(y,innerHeight-menu.offsetHeight-8))+"px";
   }
   function applyTheme(theme){
     state.theme=theme==="light"?"light":"dark";document.documentElement.dataset.theme=state.theme;
