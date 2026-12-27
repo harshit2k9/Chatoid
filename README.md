@@ -1,51 +1,39 @@
 # Chatoid
 
-A real-time messaging application built entirely on Cloudflare's developer platform.
+A real-time, responsive messaging PWA built on Cloudflare Workers, D1 and Durable Objects.
 
 ## Stack
+- Cloudflare Workers: API, authentication, authorization and static asset delivery.
+- Cloudflare D1: accounts, chats, messages, reactions, pins, notifications and small attachment blobs.
+- SQLite-backed Durable Objects: real-time chat WebSockets, presence and typing.
+- Workers Static Assets: frontend/PWA.
 
-- **Cloudflare Workers** — API, authentication, authorization and static asset delivery.
-- **Cloudflare D1** — users, conversations, memberships, messages and read timestamps.
-- **Cloudflare Durable Objects (SQLite-backed)** — live WebSocket rooms, message events and typing indicators.
-- **Workers Static Assets** — responsive PWA frontend.
+## Current features
+- Username/password accounts, signed HttpOnly sessions and editable profiles.
+- Direct chats and groups, member roles, group details and membership controls.
+- Real-time messages, presence, named typing indicators, read receipts and unread counts.
+- Replies, reactions, edit/delete, forwarding, pins and message search.
+- In-app notifications and foreground browser notifications.
+- Per-user archive/mute controls, disappearing-message durations and starred messages (backend/API support).
+- Small image/document/voice attachments stored in D1 without R2 or a payment method.
+- Green/white light theme, green/black dark theme and responsive mobile layout.
 
-The core app uses Cloudflare Workers, D1 and Durable Objects. Media storage is provided by an optional Cloudflare R2 bucket binding (`MEDIA_BUCKET`).
+## No-card storage limitation
+R2 is not required or configured. D1 stores attachment bytes directly, with a deliberately conservative 48 KB per-file cap. This is suitable only for tiny files; it is not a replacement for object storage. Larger files are rejected with a clear message. Voice recordings may exceed the cap quickly. Do not increase this limit without reviewing D1 request/row limits and storage quotas.
 
-## Implemented messaging milestones
+## Cloudflare Dashboard setup
+1. Confirm the existing D1 database binding is named `DB` and points to `chatoid-db`.
+2. Confirm the Durable Object binding is named `CHAT_ROOMS` and its class is `ChatRoom`.
+3. Confirm static assets use the `ASSETS` binding.
+4. Add/confirm the Worker secret `JWT_SECRET` (at least 32 random characters); never commit it.
+5. Apply the new migration `0004_chat_controls_and_d1_attachments.sql` to the existing D1 database using **Workers & Pages → D1 → chatoid-db → Console**. Run the SQL from the migration once, after migrations 0001–0003 are already applied.
+6. Deploy the latest GitHub-connected Worker from the Cloudflare dashboard.
 
-- Username/password registration and sign-in.
-- Secure, HTTP-only session cookie.
-- Profile display name and about text.
-- Search people by username or display name.
-- Direct conversations and group creation.
-- Persistent text messages with real-time delivery.
-- Typing indicators and read timestamps.
-- Responsive desktop/mobile layout and basic PWA shell.
-- R2-backed image, document and voice-note upload/download (requires the R2 binding below).
-- Attachment previews, message link detection, pinned messages and unread conversation counts.
-- Group owner/admin roles, member listing, add/remove and group details.
-- In-app notification records, read-all control and foreground browser notifications.
-- Notification preference API for in-app/browser delivery.
+No R2 bucket, card, paid plan or terminal is required for the small-attachment mode.
 
-## Cloudflare setup
-
-1. Create a D1 database named `chatoid-db` in the Cloudflare dashboard, or run `npx wrangler d1 create chatoid-db`.
-2. Copy its database ID into `wrangler.jsonc` at `d1_databases[0].database_id`.
-3. Install Wrangler locally: `npm install --save-dev wrangler`.
-4. Set a long random session-signing secret: `npx wrangler secret put JWT_SECRET`.
-5. Apply the schema: `npx wrangler d1 migrations apply chatoid-db --remote`.
-6. Deploy: `npx wrangler deploy`.
-
-For local development, run `npx wrangler d1 migrations apply chatoid-db --local` and `npx wrangler dev`.
-
-## Free-tier notes
-
-Cloudflare documents a Workers Free allowance of 100,000 requests/day; D1 includes daily row read/write allowances and 5 GB total storage; SQLite-backed Durable Objects are available on Workers Free with their own daily limits. If a free limit is exceeded, some requests can fail until the quota resets. Check the current official limits before inviting users or enabling public access.
-
-## Security and product limitations
-
-- Passwords are PBKDF2-SHA-256 hashed with per-user random salts. Session tokens are signed and stored in an HttpOnly, Secure, SameSite cookie.
-- Keep `JWT_SECRET` in Wrangler secrets; never commit it.
-- This is an early-stage messaging app, not an end-to-end encrypted messenger. Messages are stored in D1 and are not E2E encrypted.
-- There is no email verification, password-reset email, account recovery, end-to-end encryption, voice/video calling, service-worker push delivery, moderation workflow, or production abuse/rate-limiting system. Browser notifications currently work while the app is open and the browser has granted permission. R2 uploads are limited to 25 MB and supported file types.
-- Review and test the app, database permissions, account flows, quotas and abuse controls before using it with real users.
+## Important security/product limitations
+- Chatoid is **not end-to-end encrypted**. Messages are stored in D1 and the Worker can access them.
+- This is not a complete WhatsApp clone. It does not yet implement voice/video calls, end-to-end encryption, Status/Stories, Channels, Communities, multi-device sync, encrypted backups, contact syncing, account recovery, service-worker push notifications or full abuse-reporting/moderation.
+- Disappearing messages are retention controls, not secure deletion guarantees; copies/screenshots may remain outside the app.
+- Browser notifications are foreground-only. Do not describe them as reliable background push.
+- Review authentication, rate limiting, quotas, backup and abuse controls before inviting real users.
