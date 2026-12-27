@@ -112,7 +112,7 @@
     const content=document.createElement("div");content.className="message-body";content.textContent=message.body;el.append(content);
     const meta=document.createElement("div");meta.className="message-meta";meta.dataset.createdAt=message.created_at;
     const time=new Date(message.created_at).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"});
-    meta.textContent=(message.sender_id===state.user.id?"You":message.display_name||message.username)+" · "+time+(message.edited_at?" · edited":"")+(message.sender_id===state.user.id&&message.recipient_count? (message.read_count>=message.recipient_count?" · ✓✓":" · ✓"):"");el.append(meta);
+    meta.textContent=(message.sender_id===state.user.id?"You":message.display_name||message.username)+" · "+time+(message.edited_at?" · edited":"")+(message.sender_id===state.user.id?(message.recipient_count&&message.read_count>=message.recipient_count?" · ✓✓":" · ✓"):"");el.append(meta);
     const actions=document.createElement("div");actions.className="message-actions";
     const reply=document.createElement("button");reply.textContent="↩";reply.title="Reply";reply.onclick=()=>setReply(message);
     const react=document.createElement("button");react.textContent="☺";react.title="React";react.onclick=()=>showReactionPicker(message.id);
