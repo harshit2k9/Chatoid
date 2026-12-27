@@ -312,6 +312,133 @@ async function api(request, env) {
     return json({ ok: true, at });
   }
 
+
+  // ---- Milestone 1: R2 attachments and voice notes ----
+  const attachmentUpload = path.match(/^\/api\/conversations\/([^/]+)\/attachments$/);
+  if (attachmentUpload && method === "POST") {
+    const conversationId=attachmentUpload[1];
+    if (!(await member(env,conversationId,user.id))) return fail("Conversation not found.",404);
+    if (!env.MEDIA_BUCKET) return fail("R2 is not configured yet. Create a bucket and bind it as MEDIA_BUCKET in the Worker settings.",503);
+    const filename=String(request.headers.get("x-file-name")||"attachment").replace(/[\\/\\\\\x00-\x1f]/g,"_").slice(0,180);
+    const contentType=String(request.headers.get("content-type")||"application/octet-stream").split(";")[0].toLowerCase();
+    const allowed=/^(image\/(jpeg|png|gif|webp)|application\/pdf|text\/plain|application\/(zip|vnd\.openxmlformats-officedocument\.(wordprocessingml\.document|spreadsheetml\.sheet|presentationml\.presentation))|audio\/(webm|ogg|mpeg|mp4|wav|x-m4a))$/;
+    if(!allowed.test(contentType))return fail("This file type is not supported.",415);
+    const bytes=await request.arrayBuffer();
+    if(!bytes.byteLength||bytes.byteLength>25*1024*1024)return fail("Files must be between 1 byte and 25 MB.",413);
+    const attachmentId=id(),messageId=id(),createdAt=new Date().toISOString();
+    const key=conversationId+"/"+attachmentId;
+    await env.MEDIA_BUCKET.put(key,bytes,{httpMetadata:{contentType,contentDisposition:"attachment; filename=\""+filename.replace(/["\\]/g,"_")+"\""}});
+    const label=contentType.startsWith("audio/")?"Voice message":"Attachment: "+filename;
+    try {
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO messages(id,conversation_id,sender_id,body,created_at) VALUES(?,?,?,?,?)").bind(messageId,conversationId,user.id,label,createdAt),
+        env.DB.prepare("INSERT INTO attachments(id,message_id,conversation_id,uploader_id,object_key,filename,content_type,size_bytes) VALUES(?,?,?,?,?,?,?,?)").bind(attachmentId,messageId,conversationId,user.id,key,filename,contentType,bytes.byteLength),
+        env.DB.prepare("UPDATE conversations SET updated_at=? WHERE id=?").bind(createdAt,conversationId)
+      ]);
+    } catch(error) { await env.MEDIA_BUCKET.delete(key); throw error; }
+    const message={id:messageId,conversation_id:conversationId,sender_id:user.id,body:label,created_at:createdAt,username:user.username,display_name:user.display_name,attachments:[{id:attachmentId,filename,content_type:contentType,size_bytes:bytes.byteLength,url:"/api/attachments/"+attachmentId}]};
+    await roomBroadcast(env,conversationId,{type:"message",message});
+    return json({message},201);
+  }
+  const attachmentRoute=path.match(/^\/api\/attachments\/([^/]+)$/);
+  if(attachmentRoute&&method==="GET"){
+    const item=await env.DB.prepare("SELECT object_key,filename,content_type,conversation_id FROM attachments WHERE id=?").bind(attachmentRoute[1]).first();
+    if(!item||!(await member(env,item.conversation_id,user.id)))return fail("Attachment not found.",404);
+    if(!env.MEDIA_BUCKET)return fail("Media storage is unavailable.",503);
+    const object=await env.MEDIA_BUCKET.get(item.object_key);if(!object)return fail("Attachment is missing from storage.",404);
+    const headers=new Headers();object.writeHttpMetadata(headers);headers.set("content-type",item.content_type);headers.set("content-disposition","inline; filename=\""+item.filename.replace(/["\\]/g,"_")+"\"");headers.set("cache-control","private, max-age=3600");headers.set("x-content-type-options","nosniff");
+    return new Response(object.body,{headers});
+  }
+
+  // ---- Milestone 2: pins and unread notifications ----
+  const pinRoute=path.match(/^\/api\/conversations\/([^/]+)\/pins$/);
+  if(pinRoute&&method==="GET"){
+    const cid=pinRoute[1];if(!(await member(env,cid,user.id)))return fail("Conversation not found.",404);
+    const rows=await env.DB.prepare("SELECT m.id,m.body,m.created_at,m.sender_id,u.display_name,p.pinned_at FROM pinned_messages p JOIN messages m ON m.id=p.message_id JOIN users u ON u.id=m.sender_id WHERE p.conversation_id=? ORDER BY p.pinned_at DESC").bind(cid).all();
+    return json({pins:rows.results||[]});
+  }
+  if(pinRoute&&method==="POST"){
+    const cid=pinRoute[1],data=await body(request),mid=String(data?.messageId||"");
+    if(!(await member(env,cid,user.id)))return fail("Conversation not found.",404);
+    const target=await env.DB.prepare("SELECT id FROM messages WHERE id=? AND conversation_id=?").bind(mid,cid).first();if(!target)return fail("Message not found.",404);
+    const count=await env.DB.prepare("SELECT COUNT(*) AS n FROM pinned_messages WHERE conversation_id=?").bind(cid).first();
+    if(count.n>=5)return fail("A conversation can have up to five pinned messages.",409);
+    await env.DB.prepare("INSERT OR IGNORE INTO pinned_messages(conversation_id,message_id,pinned_by) VALUES(?,?,?)").bind(cid,mid,user.id).run();
+    await roomBroadcast(env,cid,{type:"pins_updated"});
+    return json({ok:true});
+  }
+  const unpinRoute=path.match(/^\/api\/conversations\/([^/]+)\/pins\/([^/]+)$/);
+  if(unpinRoute&&method==="DELETE"){
+    const [,cid,mid]=unpinRoute;if(!(await member(env,cid,user.id)))return fail("Conversation not found.",404);
+    await env.DB.prepare("DELETE FROM pinned_messages WHERE conversation_id=? AND message_id=?").bind(cid,mid).run();
+    await roomBroadcast(env,cid,{type:"pins_updated"});return json({ok:true});
+  }
+  if(path==="/api/notifications"&&method==="GET"){
+    const rows=await env.DB.prepare("SELECT n.id,n.kind,n.payload,n.created_at,n.read_at,n.conversation_id,u.display_name AS actor_name FROM notifications n LEFT JOIN users u ON u.id=n.actor_id WHERE n.user_id=? ORDER BY n.created_at DESC LIMIT 50").bind(user.id).all();
+    const unread=await env.DB.prepare("SELECT COUNT(*) AS n FROM notifications WHERE user_id=? AND read_at IS NULL").bind(user.id).first();
+    return json({notifications:rows.results||[],unread:unread.n||0});
+  }
+  if(path==="/api/notifications/read"&&method==="POST"){
+    await env.DB.prepare("UPDATE notifications SET read_at=? WHERE user_id=? AND read_at IS NULL").bind(new Date().toISOString(),user.id).run();return json({ok:true});
+  }
+  if(path==="/api/notification-preferences"&&method==="GET"){
+    const prefs=await env.DB.prepare("SELECT in_app,browser,muted_until FROM notification_preferences WHERE user_id=?").bind(user.id).first();
+    return json({preferences:prefs||{in_app:1,browser:1,muted_until:null}});
+  }
+  if(path==="/api/notification-preferences"&&method==="PATCH"){
+    const data=await body(request),inApp=data?.inApp===false?0:1,browser=data?.browser===false?0:1;
+    await env.DB.prepare("INSERT INTO notification_preferences(user_id,in_app,browser) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET in_app=excluded.in_app,browser=excluded.browser").bind(user.id,inApp,browser).run();
+    return json({ok:true});
+  }
+
+  // ---- Milestone 3: group administration ----
+  const groupMembers=path.match(/^\/api\/conversations\/([^/]+)\/members$/);
+  if(groupMembers&&method==="GET"){
+    const cid=groupMembers[1];if(!(await member(env,cid,user.id)))return fail("Conversation not found.",404);
+    const rows=await env.DB.prepare("SELECT u.id,u.username,u.display_name,m.role,m.joined_at FROM members m JOIN users u ON u.id=m.user_id WHERE m.conversation_id=? ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END,u.display_name").bind(cid).all();
+    return json({members:rows.results||[]});
+  }
+  const groupAdmin=path.match(/^\/api\/conversations\/([^/]+)\/(?:members\/([^/]+)|details)$/);
+  if(groupAdmin&&method==="PATCH"){
+    const cid=groupAdmin[1],targetId=groupAdmin[2],data=await body(request);
+    const group=await env.DB.prepare("SELECT type,created_by FROM conversations WHERE id=?").bind(cid).first();
+    const actor=await env.DB.prepare("SELECT role FROM members WHERE conversation_id=? AND user_id=?").bind(cid,user.id).first();
+    if(!group||group.type!=="group"||!actor||!["owner","admin"].includes(actor.role))return fail("Only group administrators can make these changes.",403);
+    if(targetId){
+      const role=String(data?.role||"member");if(!["admin","member"].includes(role))return fail("Invalid member role.");
+      if(targetId===group.created_by)return fail("The group owner cannot be demoted.",403);
+      await env.DB.prepare("UPDATE members SET role=? WHERE conversation_id=? AND user_id=?").bind(role,cid,targetId).run();
+      await roomBroadcast(env,cid,{type:"group_updated"});return json({ok:true});
+    }
+    const title=String(data?.title||"").trim(),description=String(data?.description||"").trim();
+    if(title.length<2||title.length>60||description.length>500)return fail("Check the group name and description.");
+    await env.DB.prepare("UPDATE conversations SET title=?,description=? WHERE id=?").bind(title,description,cid).run();
+    await roomBroadcast(env,cid,{type:"group_updated"});return json({ok:true});
+  }
+  const groupMember=path.match(/^\/api\/conversations\/([^/]+)\/members\/([^/]+)$/);
+  if(groupMember&&method==="DELETE"){
+    const [,cid,targetId]=groupMember;if(!(await member(env,cid,user.id)))return fail("Conversation not found.",404);
+    const group=await env.DB.prepare("SELECT type,created_by FROM conversations WHERE id=?").bind(cid).first();
+    const actor=await env.DB.prepare("SELECT role FROM members WHERE conversation_id=? AND user_id=?").bind(cid,user.id).first();
+    if(!group||group.type!=="group")return fail("Not a group.",400);
+    if(targetId!==user.id&&(!actor||!["owner","admin"].includes(actor.role)))return fail("Only admins can remove other members.",403);
+    if(targetId===group.created_by&&targetId!==user.id)return fail("The group owner cannot be removed.",403);
+    await env.DB.prepare("DELETE FROM members WHERE conversation_id=? AND user_id=?").bind(cid,targetId).run();
+    await roomBroadcast(env,cid,{type:"group_updated",removedUserId:targetId});
+    return json({ok:true});
+  }
+  const groupAdd=path.match(/^\/api\/conversations\/([^/]+)\/members$/);
+  if(groupAdd&&method==="POST"){
+    const cid=groupAdd[1],data=await body(request);if(!(await member(env,cid,user.id)))return fail("Conversation not found.",404);
+    const group=await env.DB.prepare("SELECT type FROM conversations WHERE id=?").bind(cid).first();
+    const actor=await env.DB.prepare("SELECT role FROM members WHERE conversation_id=? AND user_id=?").bind(cid,user.id).first();
+    if(group?.type!=="group"||!["owner","admin"].includes(actor?.role))return fail("Only admins can add group members.",403);
+    const target=String(data?.userId||"");if(!target||!(await env.DB.prepare("SELECT id FROM users WHERE id=?").bind(target).first()))return fail("Choose a valid user.");
+    const count=await env.DB.prepare("SELECT COUNT(*) AS n FROM members WHERE conversation_id=?").bind(cid).first();if(count.n>=50)return fail("Groups are limited to 50 members.",409);
+    await env.DB.prepare("INSERT OR IGNORE INTO members(conversation_id,user_id,role) VALUES(?,?,'member')").bind(cid,target).run();
+    await roomBroadcast(env,cid,{type:"group_updated"});return json({ok:true});
+  }
+
   if (path === "/api/ws" && method === "GET") {
     const conversationId = url.searchParams.get("conversationId") || "";
     if (!conversationId || !(await member(env, conversationId, user.id))) return fail("Conversation not found.", 404);
