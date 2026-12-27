@@ -36,7 +36,7 @@ R2 is not required or configured. D1 stores attachment bytes directly, with a de
 2. Confirm the Durable Object binding is named `CHAT_ROOMS` and its class is `ChatRoom`.
 3. Confirm static assets use the `ASSETS` binding.
 4. Add/confirm the Worker secret `JWT_SECRET` (at least 32 random characters); never commit it.
-5. Apply the new migration `0004_chat_controls_and_d1_attachments.sql` to the existing D1 database using **Workers & Pages → D1 → chatoid-db → Console**. Run the SQL from the migration once, after migrations 0001–0003 are already applied.
+5. Apply migrations `0004_chat_controls_and_d1_attachments.sql` and `0005_polls_and_push_subscriptions.sql` to the existing D1 database using **Workers & Pages → D1 → chatoid-db → Console**, in order and only once, after the earlier schema migrations are applied.
 6. Deploy the latest GitHub-connected Worker from the Cloudflare dashboard.
 
 No R2 bucket, card, paid plan or terminal is required for the small-attachment mode.
