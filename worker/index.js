@@ -281,8 +281,8 @@ async function api(request, env) {
   if(path==="/api/messages/forward"&&method==="POST"){
     const data=await body(request),messageId=String(data?.messageId||""),targetId=String(data?.conversationId||"");
     if(!await member(env,targetId,user.id))return fail("Destination conversation not found.",404);
-    const source=await env.DB.prepare("SELECT body FROM messages WHERE id=?").bind(messageId).first();
-    if(!source)return fail("Original message not found.",404);
+    const source=await env.DB.prepare("SELECT body,conversation_id FROM messages WHERE id=?").bind(messageId).first();
+    if(!source || !(await member(env,source.conversation_id,user.id)))return fail("Original message not found.",404);
     const newMessage={id:id(),conversation_id:targetId,sender_id:user.id,body:source.body,created_at:new Date().toISOString(),username:user.username,display_name:user.display_name,forwarded:true};
     await env.DB.prepare("INSERT INTO messages(id,conversation_id,sender_id,body,created_at) VALUES(?,?,?,?,?)").bind(newMessage.id,targetId,user.id,source.body,newMessage.created_at).run();
     await env.DB.prepare("UPDATE conversations SET updated_at=? WHERE id=?").bind(newMessage.created_at,targetId).run();
