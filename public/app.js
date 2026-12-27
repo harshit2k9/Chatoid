@@ -72,7 +72,7 @@
     state.socket=socket;
     socket.onmessage=event=>{
       let data;try{data=JSON.parse(event.data)}catch{return}
-      if(data.type==="message"&&data.message){if(!$("[data-message='"+data.message.id+"']"))appendMessage(data.message);loadConversations();}
+      if(data.type==="message"&&data.message){if(!document.querySelector("[data-message=\'"+data.message.id+"\']"))appendMessage(data.message);loadConversations();}
       if(data.type==="typing"&&data.userId!==state.user.id){if(data.active)state.typingUsers.add(data.userId);else state.typingUsers.delete(data.userId);$("typing").classList.toggle("hidden",state.typingUsers.size===0);}
     };
     socket.onclose=()=>{if(state.socket===socket&&state.active)setTimeout(()=>{if(state.active)connectSocket()},2500)};
@@ -83,7 +83,7 @@
     catch(error){toast(error.message);}
   }
   function appendMessage(message){
-    if($("[data-message='"+message.id+"']"))return;
+    if(document.querySelector("[data-message=\'"+message.id+"\']"))return;
     const el=document.createElement("article");el.className="message"+(message.sender_id===state.user.id?" mine":"");el.dataset.message=message.id;
     const content=document.createElement("div");content.textContent=message.body;el.append(content);
     const meta=document.createElement("div");meta.className="message-meta";
@@ -91,11 +91,13 @@
     meta.textContent=(message.sender_id===state.user.id?"You":message.display_name||message.username)+" · "+time;el.append(meta);
     $("messages").append(el);$("messages").scrollTop=$("messages").scrollHeight;
   }
+  let sendingMessage=false;
   async function sendMessage(event){
-    event.preventDefault();const text=$("message").value.trim();if(!text||!state.active)return;
+    event.preventDefault();if(sendingMessage)return;const text=$("message").value.trim();if(!text||!state.active)return;
+    sendingMessage=true;
     const button=$("send-button");if(button)button.disabled=true;
     try{const data=await api("/conversations/"+state.active.id+"/messages",{method:"POST",body:JSON.stringify({body:text})});$("message").value="";appendMessage(data.message);api("/conversations/"+state.active.id+"/read",{method:"POST"}).catch(()=>{});sendTyping(false);loadConversations();}
-    catch(error){toast(error.message);}finally{if(button)button.disabled=false;$("message").focus();}
+    catch(error){toast(error.message);}finally{sendingMessage=false;if(button)button.disabled=false;$("message").focus();}
   }
   function sendTyping(active){if(state.socket?.readyState===WebSocket.OPEN)state.socket.send(JSON.stringify({type:"typing",active}));}
   async function searchPeople(query,target){
@@ -157,6 +159,7 @@
     $("create-group").onclick=createGroup;$("save-profile").onclick=saveProfile;$("mobile-back").onclick=closeChat;
     $("chat-info").onclick=()=>{if(!state.active)return;$("info-title").textContent=conversationName(state.active);$("info-description").textContent=state.active.type==="group"?"A Chatoid group conversation. "+state.active.member_count+" members.":"A private direct conversation."; $("info-dialog").showModal();};
     $("send-form").onsubmit=sendMessage;
+    $("message").addEventListener("keydown",event=>{if(event.key==="Enter"&&!event.shiftKey&&!event.isComposing){event.preventDefault();if(!sendingMessage)$("send-form").requestSubmit();}});
     $("message").oninput=()=>{sendTyping(true);clearTimeout(state.typingTimer);state.typingTimer=setTimeout(()=>sendTyping(false),1200);};
     if("serviceWorker" in navigator)navigator.serviceWorker.register("/sw.js").catch(()=>{});
   }
