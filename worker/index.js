@@ -214,7 +214,7 @@ async function api(request, env) {
     if (!(await member(env, conversationId, user.id))) return fail("Conversation not found.", 404);
     const before = url.searchParams.get("before");
     const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || 60), 1), 100);
-    const select = `SELECT m.id,m.body,m.created_at,m.sender_id,m.reply_to_id,m.edited_at,u.username,u.display_name,
+    const select = `SELECT m.id,m.body,m.created_at,m.sender_id,m.reply_to_id,m.edited_at,m.is_forwarded,u.username,u.display_name,
       r.body AS reply_body, ru.display_name AS reply_sender,
       (SELECT group_concat(emoji || ':' || n, '|') FROM (SELECT emoji,COUNT(*) AS n FROM message_reactions WHERE message_id=m.id GROUP BY emoji)) AS reaction_summary,
       (SELECT COUNT(*) FROM members other WHERE other.conversation_id=m.conversation_id AND other.user_id != m.sender_id AND other.last_read_at >= m.created_at) AS read_count,
@@ -285,7 +285,7 @@ async function api(request, env) {
     const source=await env.DB.prepare("SELECT body,conversation_id FROM messages WHERE id=?").bind(messageId).first();
     if(!source || !(await member(env,source.conversation_id,user.id)))return fail("Original message not found.",404);
     const newMessage={id:id(),conversation_id:targetId,sender_id:user.id,body:source.body,created_at:new Date().toISOString(),username:user.username,display_name:user.display_name,forwarded:true};
-    await env.DB.prepare("INSERT INTO messages(id,conversation_id,sender_id,body,created_at) VALUES(?,?,?,?,?)").bind(newMessage.id,targetId,user.id,source.body,newMessage.created_at).run();
+    await env.DB.prepare("INSERT INTO messages(id,conversation_id,sender_id,body,created_at,is_forwarded) VALUES(?,?,?,?,?,1)").bind(newMessage.id,targetId,user.id,source.body,newMessage.created_at).run();
     await env.DB.prepare("UPDATE conversations SET updated_at=? WHERE id=?").bind(newMessage.created_at,targetId).run();
     await roomBroadcast(env,targetId,{type:"message",message:newMessage});
     return json({message:newMessage},201);
