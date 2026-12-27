@@ -120,7 +120,7 @@
     const react=document.createElement("button");react.textContent="☺";react.title="React";react.onclick=()=>showReactionPicker(message.id);
     actions.append(reply,react);
     if(message.sender_id===state.user.id){const edit=document.createElement("button");edit.textContent="Edit";edit.onclick=()=>editMessage(message);const del=document.createElement("button");del.textContent="Delete";del.onclick=()=>deleteMessage(message.id);actions.append(edit,del);}
-    const forward=document.createElement("button");forward.textContent="Forward";forward.onclick=()=>forwardMessage(message.id);actions.append(forward);el.append(actions);el.addEventListener("contextmenu",event=>{event.preventDefault();showMessageMenu(message,event.clientX,event.clientY);});
+    const forward=document.createElement("button");forward.textContent="Forward";forward.onclick=()=>forwardMessage(message.id);actions.append(forward);el.append(actions);el.addEventListener("contextmenu",event=>{event.preventDefault();showMessageMenu(message,event.clientX,event.clientY);});\n    el.addEventListener("click",event=>{if(matchMedia("(hover: none)").matches&&!event.target.closest(".message-actions"))el.classList.toggle("actions-open");});
     if(message.reaction_summary){const reactions=message.reaction_summary.split("|").filter(Boolean).map(x=>{const [emoji,count]=x.split(":");return {emoji,count:Number(count)};});renderReactionSummary(el,reactions);}
     return el;
   }
