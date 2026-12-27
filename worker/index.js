@@ -246,7 +246,7 @@ async function api(request, env) {
     return json({ message }, 201);
   }
 
-  const messageAction = path.match(/^\/api\/messages\\/([^/]+)$/);
+  const messageAction = path.match(/^\/api\/messages\/([^/]+)$/);
   if (messageAction && method === "PATCH") {
     const messageId=messageAction[1],data=await body(request),text=String(data?.body||"").trim();
     if(!text||text.length>10000)return fail("Messages must contain 1–10,000 characters.");
@@ -265,7 +265,7 @@ async function api(request, env) {
     await roomBroadcast(env,message.conversation_id,{type:"message_deleted",messageId,conversationId:message.conversation_id});
     return json({ok:true});
   }
-  const reactionMatch=path.match(/^\/api\/messages\\/([^/]+)\\/reactions$/);
+  const reactionMatch=path.match(/^\/api\/messages\/([^/]+)\/reactions$/);
   if(reactionMatch&&method==="POST"){
     const messageId=reactionMatch[1],data=await body(request),emoji=String(data?.emoji||"");
     if(!["👍","❤️","😂","😮","😢","🔥"].includes(emoji))return fail("Unsupported reaction.");
