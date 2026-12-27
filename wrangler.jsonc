@@ -12,7 +12,7 @@
     {
       "binding": "DB",
       "database_name": "chatoid-db",
-      "database_id": "REPLACE_WITH_D1_DATABASE_ID",
+      "database_id": "5620c510-b024-4127-aefc-e3d02c398e83",
       "migrations_dir": "./migrations"
     }
   ],
