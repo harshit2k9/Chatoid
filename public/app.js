@@ -1,6 +1,6 @@
 (() => {
   const $ = id => document.getElementById(id);
-  const state = { user:null, conversations:[], active:null, socket:null, mode:"login", searchTimer:null, people:[], selectedMembers:new Set(), typingTimer:null, typingUsers:new Map(), onlineUsers:new Set(), replyTo:null, loadingOlder:false, hasOlder:true, actionMessage:null, pendingConfirm:null, theme:"dark" };
+  const state = { user:null, conversations:[], active:null, socket:null, mode:"login", searchTimer:null, people:[], selectedMembers:new Set(), typingTimer:null, typingUsers:new Map(), onlineUsers:new Set(), replyTo:null, loadingOlder:false, hasOlder:true, actionMessage:null, pendingConfirm:null, theme:"dark", showArchived:false };
   const initials = value => (value || "?").split(/\s+/).slice(0,2).map(x=>x[0]).join("").toUpperCase();
   const toast = message => { const el=$("toast"); el.textContent=message; el.style.display="block"; clearTimeout(toast.timer); toast.timer=setTimeout(()=>el.style.display="none",2800); };
   const api = async (path, options={}) => {
@@ -48,8 +48,8 @@
   function conversationName(c){return c.type==="group"?c.title:(c.other_name||c.other_username||"Conversation");}
   function renderThreads(){
     const query=$("search").value.trim().toLowerCase();
-    const rows=state.conversations.filter(c=>conversationName(c).toLowerCase().includes(query)||(c.other_username||"").toLowerCase().includes(query));
-    $("threads").innerHTML=rows.map(c=>{
+    const rows=state.conversations.filter(c=>!!c.archived===state.showArchived&&(conversationName(c).toLowerCase().includes(query)||(c.other_username||"").toLowerCase().includes(query)));
+    $("archive-toggle").textContent=state.showArchived?"All chats":"Archived";$("threads").innerHTML=rows.map(c=>{
       const name=conversationName(c), preview=c.last_message|| (c.type==="group"?"Group conversation":"Start a conversation"), unread=Number(c.unread_count||0);
       return '<div class="thread '+(state.active?.id===c.id?'selected':'')+'" data-id="'+c.id+'"><div class="avatar">'+initials(name)+'</div><div class="thread-copy"><b>'+escapeHTML(name)+'</b><small>'+escapeHTML(preview)+'</small></div><span class="thread-meta">'+(c.type==="group"?c.member_count+" members":"")+'</span>'+(unread?'<span class="unread-count">'+unread+'</span>':'')+'</div>';
     }).join("")||'<p class="empty-list">No conversations here yet.<br>Start a new chat to say hello.</p>';
@@ -338,7 +338,7 @@
     $("auth-form").addEventListener("submit",submitAuth);
     document.querySelectorAll("[data-auth-mode]").forEach(button=>button.addEventListener("click",()=>setMode(button.dataset.authMode)));
     $("logout").onclick=async()=>{closeSocket();await api("/auth/logout",{method:"POST"});state.user=null;state.active=null;authView();};
-    $("threads").onclick=event=>{const row=event.target.closest("[data-id]");if(row)openChat(row.dataset.id);};
+    $("threads").onclick=event=>{const row=event.target.closest("[data-id]");if(row)openChat(row.dataset.id);};$("archive-toggle").onclick=()=>{state.showArchived=!state.showArchived;renderThreads();};
     $("search").oninput=renderThreads;$("new-chat").onclick=openPeople;$("new-group").onclick=openGroup;$("profile-open").onclick=openProfile;
     $("people-search").oninput=()=>{clearTimeout(state.searchTimer);state.searchTimer=setTimeout(()=>searchPeople($("people-search").value,$("people-results")),220);};
     $("group-search").oninput=()=>{clearTimeout(state.searchTimer);state.searchTimer=setTimeout(groupSearch,220);};
