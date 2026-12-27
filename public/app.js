@@ -73,11 +73,7 @@
     socket.onmessage=event=>{
       let data;try{data=JSON.parse(event.data)}catch{return}
       if(data.type==="message"&&data.message){if(!document.querySelector('[data-message="'+data.message.id+'"]'))appendMessage(data.message);loadConversations();}
-      if(data.type==="message_updated"&&data.message){document.querySelector('[data-message="'+data.message.id+'"]')?.remove();appendMessage(data.message);}
-      if(data.type==="message_deleted"&&data.messageId){document.querySelector('[data-message="'+data.messageId+'"]')?.remove();}
-      if(data.type==="reactions_updated"){const node=document.querySelector('[data-message="'+data.messageId+'"]');if(node)renderReactionSummary(node,data.reactions||[]);}
-      if(data.type==="read"&&data.userId!==state.user.id){document.querySelectorAll(".message.mine .message-meta").forEach(meta=>{if(!meta.textContent.includes("✓✓"))meta.textContent=meta.textContent.replace(" · ✓"," · ✓✓");});}
-      if(data.type==="message_updated"&&data.message){document.querySelector('[data-message="'+data.message.id+'"]')?.remove();appendMessage(data.message);}
+      if(data.type==="message_updated"&&data.message){const old=document.querySelector('[data-message="'+data.message.id+'"]');if(old)old.replaceWith(messageElement(data.message));}
       if(data.type==="message_deleted"&&data.messageId){document.querySelector('[data-message="'+data.messageId+'"]')?.remove();}
       if(data.type==="reactions_updated"){const node=document.querySelector('[data-message="'+data.messageId+'"]');if(node)renderReactionSummary(node,data.reactions||[]);}
       if(data.type==="read"&&data.userId!==state.user.id){document.querySelectorAll(".message.mine .message-meta").forEach(meta=>{if(!meta.textContent.includes("✓✓"))meta.textContent=meta.textContent.replace(" · ✓"," · ✓✓");});}
@@ -151,7 +147,7 @@
   }
   async function editMessage(message){
     const body=prompt("Edit your message:",message.body);if(body===null||!body.trim()||body.trim()===message.body)return;
-    try{const data=await api("/messages/"+message.id,{method:"PATCH",body:JSON.stringify({body:body.trim()})});const old=document.querySelector('[data-message="'+message.id+'"]');old?.remove();appendMessage(data.message);}
+    try{const data=await api("/messages/"+message.id,{method:"PATCH",body:JSON.stringify({body:body.trim()})});const old=document.querySelector('[data-message="'+message.id+'"]');if(old)old.replaceWith(messageElement(data.message));}
     catch(error){toast(error.message);}
   }
   async function deleteMessage(messageId){
