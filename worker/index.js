@@ -233,9 +233,14 @@ async function api(request, env) {
     const data = await body(request);
     const text = String(data?.body || "").trim();
     if (!text || text.length > 10000) return fail("Messages must contain 1–10,000 characters.");
-    const message = { id: id(), conversation_id: conversationId, sender_id: user.id, body: text, created_at: new Date().toISOString(), username: user.username, display_name: user.display_name };
-    await env.DB.prepare("INSERT INTO messages (id,conversation_id,sender_id,body,created_at) VALUES (?,?,?,?,?)")
-      .bind(message.id, conversationId, user.id, text, message.created_at).run();
+    const replyToId = data?.replyToId ? String(data.replyToId) : null;
+    if (replyToId) {
+      const parent = await env.DB.prepare("SELECT id FROM messages WHERE id=? AND conversation_id=?").bind(replyToId,conversationId).first();
+      if (!parent) return fail("The message you're replying to no longer exists.",404);
+    }
+    const message = { id: id(), conversation_id: conversationId, sender_id: user.id, body: text, created_at: new Date().toISOString(), username: user.username, display_name: user.display_name, reply_to_id: replyToId };
+    await env.DB.prepare("INSERT INTO messages (id,conversation_id,sender_id,body,created_at,reply_to_id) VALUES (?,?,?,?,?,?)")
+      .bind(message.id, conversationId, user.id, text, message.created_at, replyToId).run();
     await env.DB.prepare("UPDATE conversations SET updated_at=? WHERE id=?").bind(message.created_at, conversationId).run();
     await roomBroadcast(env, conversationId, { type: "message", message });
     return json({ message }, 201);
