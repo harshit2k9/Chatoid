@@ -1,6 +1,6 @@
 (() => {
   const $ = id => document.getElementById(id);
-  const state = { user:null, conversations:[], active:null, socket:null, mode:"login", searchTimer:null, people:[], selectedMembers:new Set(), typingTimer:null, typingUsers:new Map(), replyTo:null, loadingOlder:false, hasOlder:true };
+  const state = { user:null, conversations:[], active:null, socket:null, mode:"login", searchTimer:null, people:[], selectedMembers:new Set(), typingTimer:null, typingUsers:new Map(), replyTo:null, loadingOlder:false, hasOlder:true, actionMessage:null, pendingConfirm:null, theme:"dark" };
   const initials = value => (value || "?").split(/\s+/).slice(0,2).map(x=>x[0]).join("").toUpperCase();
   const toast = message => { const el=$("toast"); el.textContent=message; el.style.display="block"; clearTimeout(toast.timer); toast.timer=setTimeout(()=>el.style.display="none",2800); };
   const api = async (path, options={}) => {
@@ -135,34 +135,76 @@
   }
   function clearReply(){state.replyTo=null;$("reply-preview").classList.add("hidden");}
   async function showReactionPicker(messageId){
-    const choice=prompt("React with: 👍 ❤️ 😂 😮 😢 🔥");
-    if(!choice)return;
-    const emoji=Array.from(choice.trim())[0];
-    if(!["👍","❤️","😂","😮","😢","🔥"].includes(emoji)){toast("Choose one of the suggested reactions.");return;}
-    await toggleReaction(messageId,emoji);
+    state.actionMessage=messageId;
+    const host=$("reaction-options");host.innerHTML="";
+    ["👍","❤️","😂","😮","😢","🔥"].forEach(emoji=>{const b=document.createElement("button");b.type="button";b.className="reaction-option";b.textContent=emoji;b.onclick=async()=>{$("reaction-dialog").close();await toggleReaction(messageId,emoji);};host.append(b);});
+    $("reaction-dialog").showModal();
   }
   async function toggleReaction(messageId,emoji){
     try{await api("/messages/"+messageId+"/reactions",{method:"POST",body:JSON.stringify({emoji})});}
     catch(error){toast(error.message);}
   }
   async function editMessage(message){
-    const body=prompt("Edit your message:",message.body);if(body===null||!body.trim()||body.trim()===message.body)return;
-    try{const data=await api("/messages/"+message.id,{method:"PATCH",body:JSON.stringify({body:body.trim()})});const old=document.querySelector('[data-message="'+message.id+'"]');if(old)old.replaceWith(messageElement(data.message));}
+    state.actionMessage=message;
+    $("edit-value").value=message.body;
+    $("edit-dialog").showModal();
+    $("edit-value").focus();
+  }
+  async function saveEditedMessage(){
+    const message=state.actionMessage,body=$("edit-value").value.trim();
+    if(!message||!body||body===message.body){$("edit-dialog").close();return;}
+    try{const data=await api("/messages/"+message.id,{method:"PATCH",body:JSON.stringify({body})});const old=document.querySelector('[data-message="'+message.id+'"]');if(old)old.replaceWith(messageElement(data.message));$("edit-dialog").close();}
     catch(error){toast(error.message);}
   }
   async function deleteMessage(messageId){
-    if(!confirm("Delete this message for everyone?"))return;
-    try{await api("/messages/"+messageId,{method:"DELETE"});document.querySelector('[data-message="'+messageId+'"]')?.remove();}
-    catch(error){toast(error.message);}
+    state.actionMessage=messageId;
+    $("confirm-title").textContent="Delete this message?";
+    $("confirm-copy").textContent="This message will be removed for everyone in this conversation.";
+    $("confirm-accept").textContent="Delete message";
+    state.pendingConfirm=async()=>{await api("/messages/"+messageId,{method:"DELETE"});document.querySelector('[data-message="'+messageId+'"]')?.remove();};
+    $("confirm-dialog").showModal();
   }
   async function forwardMessage(messageId){
     const choices=state.conversations.filter(c=>c.id!==state.active?.id);
     if(!choices.length){toast("Start another conversation before forwarding.");return;}
-    const labels=choices.map((c,i)=>(i+1)+". "+conversationName(c)).join("\\n");
-    const selected=Number(prompt("Forward to which chat?\\n"+labels));
-    if(!Number.isInteger(selected)||selected<1||selected>choices.length)return;
-    try{await api("/messages/forward",{method:"POST",body:JSON.stringify({messageId,conversationId:choices[selected-1].id})});toast("Message forwarded.");}
-    catch(error){toast(error.message);}
+    state.actionMessage=messageId;
+    const host=$("forward-list");host.innerHTML="";
+    choices.forEach(c=>{
+      const row=document.createElement("div");row.className="person-row forward-choice";
+      const avatar=document.createElement("div");avatar.className="avatar";avatar.textContent=initials(conversationName(c));
+      const copy=document.createElement("div");copy.className="person-copy";
+      const name=document.createElement("b");name.textContent=conversationName(c);
+      const type=document.createElement("small");type.textContent=c.type==="group"?"Group conversation":"Direct conversation";
+      copy.append(name,type);
+      const choose=document.createElement("button");choose.type="button";choose.textContent="Forward";
+      choose.onclick=async()=>{
+        choose.disabled=true;
+        try{await api("/messages/forward",{method:"POST",body:JSON.stringify({messageId,conversationId:c.id})});$("forward-dialog").close();toast("Message forwarded to "+conversationName(c)+".");await loadConversations();}
+        catch(error){choose.disabled=false;toast(error.message);}
+      };
+      row.append(avatar,copy,choose);host.append(row);
+    });
+    $("forward-dialog").showModal();
+  }
+  function showMessageMenu(message,x,y){
+    const menu=$("context-menu");menu.innerHTML="";
+    const add=(label,fn)=>{const b=document.createElement("button");b.type="button";b.textContent=label;b.onclick=()=>{menu.classList.add("hidden");fn();};menu.append(b);};
+    add("Reply",()=>setReply(message));add("React",()=>showReactionPicker(message.id));
+    if(message.sender_id===state.user.id){add("Edit",()=>editMessage(message));add("Delete",()=>deleteMessage(message.id));}
+    add("Forward",()=>forwardMessage(message.id));
+    menu.style.left=Math.min(x,innerWidth-190)+"px";menu.style.top=Math.min(y,innerHeight-menu.offsetHeight-20)+"px";menu.classList.remove("hidden");
+  }
+  function applyTheme(theme){
+    state.theme=theme==="light"?"light":"dark";document.documentElement.dataset.theme=state.theme;
+    $("theme-toggle").textContent=state.theme==="dark"?"☼":"☾";
+    $("theme-toggle").title=state.theme==="dark"?"Switch to light theme":"Switch to dark theme";
+    try{localStorage.setItem("chatoid-theme",state.theme);}catch{}
+  }
+  function searchVisibleMessages(){
+    const q=$("message-search").value.trim().toLowerCase(),items=[...$("messages").querySelectorAll(".message")];
+    let count=0;items.forEach(item=>{const match=!q||item.querySelector(".message-body")?.textContent.toLowerCase().includes(q);item.classList.toggle("search-hidden",!match);if(match&&q)count++;});
+    $("message-search-count").textContent=q?count+" match"+(count===1?"":"es"):"";
+    const first=$("messages").querySelector(".message:not(.search-hidden)");if(q&&first)first.scrollIntoView({block:"center"});
   }
   let sendingMessage=false;
   async function sendMessage(event){
@@ -231,6 +273,15 @@
     $("group-title").oninput=()=>{$("create-group").disabled=state.selectedMembers.size===0||$("group-title").value.trim().length<2;};
     $("create-group").onclick=createGroup;$("save-profile").onclick=saveProfile;$("mobile-back").onclick=closeChat;
     $("chat-info").onclick=()=>{if(!state.active)return;$("info-title").textContent=conversationName(state.active);$("info-description").textContent=state.active.type==="group"?"A Chatoid group conversation. "+state.active.member_count+" members.":"A private direct conversation."; $("info-dialog").showModal();};
+    
+    $("theme-toggle").onclick=()=>applyTheme(state.theme==="dark"?"light":"dark");
+    $("message-search-toggle").onclick=()=>{$("message-search-bar").classList.toggle("hidden");if(!$("message-search-bar").classList.contains("hidden"))$("message-search").focus();else{$("message-search").value="";searchVisibleMessages();}};
+    $("message-search").oninput=searchVisibleMessages;
+    $("message-search-clear").onclick=()=>{$("message-search").value="";searchVisibleMessages();$("message-search").focus();};
+    $("edit-save").onclick=saveEditedMessage;
+    $("edit-cancel").onclick=()=>$("edit-dialog").close();
+    $("confirm-cancel").onclick=()=>$("confirm-dialog").close();
+    $("confirm-accept").onclick=async()=>{const action=state.pendingConfirm;$("confirm-dialog").close();if(action)try{await action();}catch(error){toast(error.message);}};
     $("send-form").onsubmit=sendMessage;
     $("reply-cancel").onclick=clearReply;
     $("messages").addEventListener("scroll",()=>{if($("messages").scrollTop<90)loadOlderMessages();});
@@ -238,5 +289,5 @@
     $("message").oninput=()=>{sendTyping(true);clearTimeout(state.typingTimer);state.typingTimer=setTimeout(()=>sendTyping(false),1200);};
     if("serviceWorker" in navigator)navigator.serviceWorker.register("/sw.js").catch(()=>{});
   }
-  document.addEventListener("DOMContentLoaded",()=>{bind();setMode("login");boot();});
+  document.addEventListener("click",event=>{if(!event.target.closest("#context-menu"))$("context-menu").classList.add("hidden");});\n  document.addEventListener("keydown",event=>{if(event.key==="Escape")$("context-menu").classList.add("hidden");});\n  document.addEventListener("DOMContentLoaded",()=>{bind();setMode("login");try{applyTheme(localStorage.getItem("chatoid-theme")||"dark");}catch{applyTheme("dark");}boot();});
 })();
