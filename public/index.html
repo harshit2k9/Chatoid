@@ -28,7 +28,7 @@
 
   <main id="app" class="app-shell hidden">
     <aside class="sidebar" id="sidebar">
-      <header class="side-header"><div class="auth-brand"><span class="brand-mark">c</span><span>chatoid</span></div><div class="header-actions"><button class="icon-btn" id="new-group" title="Create a group">＋</button><button class="avatar avatar-small" id="profile-open" title="Your profile">U</button></div></header>
+      <header class="side-header"><div class="auth-brand"><span class="brand-mark">c</span><span>chatoid</span></div><div class="header-actions"><button class="icon-btn" id="theme-toggle" title="Switch theme" aria-label="Switch theme">☼</button><button class="icon-btn" id="new-group" title="Create a group">＋</button><button class="avatar avatar-small" id="profile-open" title="Your profile">U</button></div></header>
       <div class="side-search"><span>⌕</span><input id="search" placeholder="Search conversations"></div>
       <div class="section-label"><span>MESSAGES</span><button id="new-chat">New chat</button></div>
       <nav id="threads" class="threads"></nav>
@@ -41,8 +41,8 @@
         <span class="eyebrow">YOUR SPACE, YOUR PEOPLE</span><h2>Make room for<br><em>good conversations.</em></h2><p>Choose a chat from the sidebar or start a new one.</p>
       </div>
       <section id="chat-view" class="chat-view hidden">
-        <header class="chat-header"><button class="icon-btn mobile-back" id="mobile-back">←</button><div class="avatar" id="chat-avatar">C</div><div class="chat-heading"><b id="chat-title">Conversation</b><small id="chat-subtitle">Chatoid chat</small></div><div class="chat-tools"><button class="icon-btn" id="chat-info" title="Conversation details">ⓘ</button></div></header>
-        <div id="messages" class="messages"></div>
+        <header class="chat-header"><button class="icon-btn mobile-back" id="mobile-back">←</button><div class="avatar" id="chat-avatar">C</div><div class="chat-heading"><b id="chat-title">Conversation</b><small id="chat-subtitle">Chatoid chat</small></div><div class="chat-tools"><button class="icon-btn" id="message-search-toggle" title="Search messages">⌕</button><button class="icon-btn" id="chat-info" title="Conversation details">ⓘ</button></div></header>
+        <div id="message-search-bar" class="message-search-bar hidden"><input id="message-search" placeholder="Find in this conversation"><button id="message-search-clear" type="button">×</button><span id="message-search-count"></span></div><div id="messages" class="messages"></div>
         <div id="typing" class="typing hidden">Someone is typing…</div>
         <div id="reply-preview" class="reply-preview hidden"><span id="reply-preview-text"></span><button id="reply-cancel" type="button" aria-label="Cancel reply">×</button></div>
         <form id="send-form" class="composer"><textarea id="message" rows="1" maxlength="10000" placeholder="Write a message…" aria-label="Message"></textarea><button id="send-button" class="send-btn" type="submit" aria-label="Send message">↑</button></form>
@@ -54,6 +54,12 @@
   <dialog id="group-dialog" class="modal"><form method="dialog" class="modal-top"><span class="eyebrow">BRING EVERYONE TOGETHER</span><button class="icon-btn">×</button></form><h2>Create a group</h2><input id="group-title" class="modal-input" maxlength="60" placeholder="Group name"><input id="group-search" class="modal-input" placeholder="Find members…"><div id="group-results" class="people-results"></div><button id="create-group" class="primary full" disabled>Create group</button></dialog>
   <dialog id="profile-dialog" class="modal"><form method="dialog" class="modal-top"><span class="eyebrow">YOUR PROFILE</span><button class="icon-btn">×</button></form><h2>Make it yours</h2><label class="field">Display name<input id="profile-name" maxlength="40"></label><label class="field">About<input id="profile-about" maxlength="120" placeholder="A little about you"></label><button id="save-profile" class="primary full">Save changes</button></dialog>
   <dialog id="info-dialog" class="modal"><form method="dialog" class="modal-top"><span class="eyebrow">CONVERSATION</span><button class="icon-btn">×</button></form><h2 id="info-title">Details</h2><p id="info-description"></p></dialog>
+
+  <dialog id="edit-dialog" class="modal compact-modal"><form method="dialog" class="modal-top"><span class="eyebrow">EDIT MESSAGE</span><button class="icon-btn">×</button></form><textarea id="edit-value" class="modal-input modal-textarea" maxlength="10000" rows="5"></textarea><div class="modal-actions"><button id="edit-cancel" class="secondary-btn" type="button">Cancel</button><button id="edit-save" class="primary" type="button">Save changes</button></div></dialog>
+  <dialog id="forward-dialog" class="modal"><form method="dialog" class="modal-top"><span class="eyebrow">SHARE MESSAGE</span><button class="icon-btn">×</button></form><h2>Forward to…</h2><p>Select a conversation. The original message remains unchanged.</p><div id="forward-list" class="people-results"></div></dialog>
+  <dialog id="confirm-dialog" class="modal compact-modal"><form method="dialog" class="modal-top"><span class="eyebrow">CONFIRM ACTION</span><button class="icon-btn">×</button></form><h2 id="confirm-title">Are you sure?</h2><p id="confirm-copy"></p><div class="modal-actions"><button id="confirm-cancel" class="secondary-btn" type="button">Cancel</button><button id="confirm-accept" class="danger-btn" type="button">Delete</button></div></dialog>
+  <dialog id="reaction-dialog" class="modal compact-modal"><form method="dialog" class="modal-top"><span class="eyebrow">ADD REACTION</span><button class="icon-btn">×</button></form><div id="reaction-options" class="reaction-options"></div></dialog>
+  <div id="context-menu" class="context-menu hidden" role="menu"></div>
   <div id="toast" class="toast" role="status"></div>
 </body>
 </html>
