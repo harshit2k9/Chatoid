@@ -1,0 +1,16 @@
+{
+  "name": "chatoid",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:create": "wrangler d1 create chatoid-db",
+    "db:migrate": "wrangler d1 migrations apply chatoid-db --remote",
+    "db:migrate:local": "wrangler d1 migrations apply chatoid-db --local"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}
