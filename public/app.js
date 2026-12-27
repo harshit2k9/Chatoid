@@ -77,6 +77,10 @@
       if(data.type==="message_deleted"&&data.messageId){document.querySelector('[data-message="'+data.messageId+'"]')?.remove();}
       if(data.type==="reactions_updated"){const node=document.querySelector('[data-message="'+data.messageId+'"]');if(node)renderReactionSummary(node,data.reactions||[]);}
       if(data.type==="read"&&data.userId!==state.user.id){document.querySelectorAll(".message.mine .message-meta").forEach(meta=>{if(!meta.textContent.includes("✓✓"))meta.textContent=meta.textContent.replace(" · ✓"," · ✓✓");});}
+      if(data.type==="message_updated"&&data.message){document.querySelector('[data-message="'+data.message.id+'"]')?.remove();appendMessage(data.message);}
+      if(data.type==="message_deleted"&&data.messageId){document.querySelector('[data-message="'+data.messageId+'"]')?.remove();}
+      if(data.type==="reactions_updated"){const node=document.querySelector('[data-message="'+data.messageId+'"]');if(node)renderReactionSummary(node,data.reactions||[]);}
+      if(data.type==="read"&&data.userId!==state.user.id){document.querySelectorAll(".message.mine .message-meta").forEach(meta=>{if(!meta.textContent.includes("✓✓"))meta.textContent=meta.textContent.replace(" · ✓"," · ✓✓");});}
       if(data.type==="typing"&&data.userId!==state.user.id){if(data.active)state.typingUsers.set(data.userId,data.displayName||data.username||"Someone");else state.typingUsers.delete(data.userId);const names=[...state.typingUsers.values()];$("typing").textContent=names.length===1?names[0]+" is typing…":names.length===2?names.join(" and ")+" are typing…":names.length>2?names.length+" people are typing…":"";$("typing").classList.toggle("hidden",names.length===0);}
     };
     socket.onclose=()=>{if(state.socket===socket&&state.active)setTimeout(()=>{if(state.active)connectSocket()},2500)};
@@ -108,7 +112,7 @@
   function messageElement(message){
     const el=document.createElement("article");el.className="message"+(message.sender_id===state.user.id?" mine":"");el.dataset.message=message.id;el.dataset.createdAt=message.created_at;
     if(message.reply_body){const quote=document.createElement("div");quote.className="reply-quote";quote.textContent=(message.reply_sender||"Message")+": "+message.reply_body;el.append(quote);}
-    if(message.forwarded){const forwarded=document.createElement("small");forwarded.className="forwarded-label";forwarded.textContent="↗ Forwarded";el.append(forwarded);}
+    if(message.forwarded||message.is_forwarded){const forwarded=document.createElement("small");forwarded.className="forwarded-label";forwarded.textContent="↗ Forwarded";el.append(forwarded);}
     const content=document.createElement("div");content.className="message-body";content.textContent=message.body;el.append(content);
     const meta=document.createElement("div");meta.className="message-meta";meta.dataset.createdAt=message.created_at;
     const time=new Date(message.created_at).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"});
