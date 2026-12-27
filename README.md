@@ -9,9 +9,9 @@ A real-time messaging application built entirely on Cloudflare's developer platf
 - **Cloudflare Durable Objects (SQLite-backed)** — live WebSocket rooms, message events and typing indicators.
 - **Workers Static Assets** — responsive PWA frontend.
 
-The core app does not require Supabase, Firebase, a separate server, or an external database. File attachments and outbound email are intentionally not enabled in this no-card-first milestone; R2 can be added after its account/billing activation requirements are confirmed.
+The core app uses Cloudflare Workers, D1 and Durable Objects. Media storage is provided by an optional Cloudflare R2 bucket binding (`MEDIA_BUCKET`).
 
-## Features in this milestone
+## Implemented messaging milestones
 
 - Username/password registration and sign-in.
 - Secure, HTTP-only session cookie.
@@ -21,6 +21,11 @@ The core app does not require Supabase, Firebase, a separate server, or an exter
 - Persistent text messages with real-time delivery.
 - Typing indicators and read timestamps.
 - Responsive desktop/mobile layout and basic PWA shell.
+- R2-backed image, document and voice-note upload/download (requires the R2 binding below).
+- Attachment previews, message link detection, pinned messages and unread conversation counts.
+- Group owner/admin roles, member listing, add/remove and group details.
+- In-app notification records, read-all control and foreground browser notifications.
+- Notification preference API for in-app/browser delivery.
 
 ## Cloudflare setup
 
@@ -42,5 +47,5 @@ Cloudflare documents a Workers Free allowance of 100,000 requests/day; D1 includ
 - Passwords are PBKDF2-SHA-256 hashed with per-user random salts. Session tokens are signed and stored in an HttpOnly, Secure, SameSite cookie.
 - Keep `JWT_SECRET` in Wrangler secrets; never commit it.
 - This is an early-stage messaging app, not an end-to-end encrypted messenger. Messages are stored in D1 and are not E2E encrypted.
-- There is no email verification, password-reset email, account recovery, attachment storage, voice/video calling, push notification delivery, moderation workflow, or production abuse/rate-limiting system in this milestone.
+- There is no email verification, password-reset email, account recovery, end-to-end encryption, voice/video calling, service-worker push delivery, moderation workflow, or production abuse/rate-limiting system. Browser notifications currently work while the app is open and the browser has granted permission. R2 uploads are limited to 25 MB and supported file types.
 - Review and test the app, database permissions, account flows, quotas and abuse controls before using it with real users.
