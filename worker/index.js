@@ -342,6 +342,8 @@ async function api(request, env) {
       ]);
     } catch(error) { await env.MEDIA_BUCKET.delete(key); throw error; }
     const message={id:messageId,conversation_id:conversationId,sender_id:user.id,body:label,created_at:createdAt,username:user.username,display_name:user.display_name,attachments:[{id:attachmentId,filename,content_type:contentType,size_bytes:bytes.byteLength,url:"/api/attachments/"+attachmentId}]};
+    const recipients=await env.DB.prepare("SELECT user_id FROM members WHERE conversation_id=? AND user_id!=?").bind(conversationId,user.id).all();
+    if(recipients.results?.length)await env.DB.batch(recipients.results.map(row=>env.DB.prepare("INSERT INTO notifications(id,user_id,conversation_id,actor_id,kind,payload) VALUES(?,?,?,?,?,?)").bind(id(),row.user_id,conversationId,user.id,"attachment",JSON.stringify({messageId,preview:label}))));
     await roomBroadcast(env,conversationId,{type:"message",message});
     return json({message},201);
   }
