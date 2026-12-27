@@ -23,6 +23,9 @@ export class ChatRoom {
       username: request.headers.get("x-chatoid-username") || "",
       displayName: request.headers.get("x-chatoid-display-name") || request.headers.get("x-chatoid-username") || "Someone"
     });
+    const peers = this.state.getWebSockets().filter(peer => peer !== server).map(peer => peer.deserializeAttachment() || {}).filter(peer => peer.userId).map(peer => ({ userId: peer.userId, displayName: peer.displayName || peer.username }));
+    server.send(JSON.stringify({ type: "presence_snapshot", users: peers }));
+    this.broadcast(JSON.stringify({ type: "presence", userId: request.headers.get("x-chatoid-user") || "", online: true, displayName: request.headers.get("x-chatoid-display-name") || "" }));
     server.send(JSON.stringify({ type: "connected" }));
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -49,10 +52,14 @@ export class ChatRoom {
   }
 
   webSocketClose(socket) {
+    const attachment = socket.deserializeAttachment() || {};
     try { socket.close(); } catch {}
+    const stillOnline = this.state.getWebSockets().some(peer => { const data = peer.deserializeAttachment() || {}; return data.userId && data.userId === attachment.userId; });
+    if (attachment.userId && !stillOnline) this.broadcast(JSON.stringify({ type: "presence", userId: attachment.userId, online: false }));
   }
 
   webSocketError(socket) {
+    this.webSocketClose(socket);
     try { socket.close(1011, "Socket error"); } catch {}
   }
 }
