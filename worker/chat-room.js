@@ -20,7 +20,8 @@ export class ChatRoom {
     this.state.acceptWebSocket(server);
     server.serializeAttachment({
       userId: request.headers.get("x-chatoid-user") || "",
-      username: request.headers.get("x-chatoid-username") || ""
+      username: request.headers.get("x-chatoid-username") || "",
+      displayName: request.headers.get("x-chatoid-display-name") || request.headers.get("x-chatoid-username") || "Someone"
     });
     server.send(JSON.stringify({ type: "connected" }));
     return new Response(null, { status: 101, webSocket: client });
@@ -42,6 +43,7 @@ export class ChatRoom {
       type: "typing",
       userId: attachment.userId,
       username: attachment.username,
+      displayName: attachment.displayName || attachment.username || "Someone",
       active: Boolean(data.active)
     }));
   }
