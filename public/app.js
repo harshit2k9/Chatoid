@@ -116,7 +116,7 @@
     const urlPattern=/(https?:\/\/[^\s]+)/g;let last=0,match;while((match=urlPattern.exec(message.body||""))){content.append(document.createTextNode(message.body.slice(last,match.index)));try{const parsed=new URL(match[0]);if(["http:","https:"].includes(parsed.protocol)){const link=document.createElement("a");link.href=parsed.href;link.target="_blank";link.rel="noopener noreferrer";link.textContent=match[0];content.append(link);}else content.append(document.createTextNode(match[0]));}catch{content.append(document.createTextNode(match[0]));}last=urlPattern.lastIndex;}content.append(document.createTextNode((message.body||"").slice(last)));el.append(content);
     (message.attachments||[]).forEach(file=>{const card=document.createElement("a");card.className="attachment-card";card.href=file.url;card.target="_blank";card.rel="noopener noreferrer";card.textContent=(file.content_type||"").startsWith("image/")?"▧ "+file.filename:"📎 "+file.filename+" · "+Math.ceil(file.size_bytes/1024)+" KB";if((file.content_type||"").startsWith("image/")){const img=document.createElement("img");img.src=file.url;img.alt=file.filename;img.loading="lazy";card.textContent="";card.append(img);}el.append(card);});
     const meta=document.createElement("div");meta.className="message-meta";meta.dataset.createdAt=message.created_at;
-    const time=new Date(message.created_at).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"});
+    const time=new Date(message.created_at).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"});if(message.is_starred){const star=document.createElement("small");star.className="starred-mark";star.textContent="★ Starred";el.append(star);}
     meta.textContent=(message.sender_id===state.user.id?"You":message.display_name||message.username)+" · "+time+(message.edited_at?" · edited":"")+(message.sender_id===state.user.id?(message.recipient_count&&message.read_count>=message.recipient_count?" · ✓✓":" · ✓"):"");el.append(meta);
     const actions=document.createElement("div");actions.className="message-actions";
     const reply=document.createElement("button");reply.textContent="↩";reply.title="Reply";reply.onclick=()=>setReply(message);
@@ -197,7 +197,7 @@
     const add=(label,fn)=>{const b=document.createElement("button");b.type="button";b.textContent=label;b.onclick=()=>{menu.classList.add("hidden");fn();};menu.append(b);};
     add("Reply",()=>setReply(message));add("React",()=>showReactionPicker(message.id));
     if(message.sender_id===state.user.id){add("Edit",()=>editMessage(message));add("Delete",()=>deleteMessage(message.id));}
-    add("Forward",()=>forwardMessage(message.id));if(state.active?.type==="group"||state.active?.type==="direct")add("Pin",()=>pinMessage(message.id));
+    add("Forward",()=>forwardMessage(message.id));add(message.is_starred?"Remove star":"Star message",()=>starMessage(message.id,!message.is_starred));if(state.active?.type==="group"||state.active?.type==="direct")add("Pin",()=>pinMessage(message.id));
     menu.classList.remove("hidden");menu.style.left=Math.max(8,Math.min(x,innerWidth-menu.offsetWidth-8))+"px";menu.style.top=Math.max(8,Math.min(y,innerHeight-menu.offsetHeight-8))+"px";
   }
   function applyTheme(theme){
@@ -222,12 +222,12 @@
       appendMessage(data.message);loadConversations();toast(voice?"Voice message sent.":"Attachment sent.");
     }catch(error){toast(error.message);}
   }
-  async function uploadSelectedFiles(){const files=[...$("attachment-input").files];$("attachment-input").value="";for(const file of files){if(file.size>25*1024*1024){toast(file.name+" exceeds 25 MB.");continue;}await uploadAttachment(file);}}
+  async function uploadSelectedFiles(){const files=[...$("attachment-input").files];$("attachment-input").value="";for(const file of files){if(file.size>48*1024){toast(file.name+" exceeds the 48 KB no-card storage limit.");continue;}await uploadAttachment(file);}}
   let voiceRecorder=null,voiceChunks=[];
   async function toggleVoiceRecording(){
     if(voiceRecorder?.state==="recording"){voiceRecorder.stop();$("voice-button").textContent="🎙";$("voice-button").classList.remove("recording");return;}
     if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){toast("Voice recording is not supported in this browser.");return;}
-    try{const stream=await navigator.mediaDevices.getUserMedia({audio:true});voiceChunks=[];voiceRecorder=new MediaRecorder(stream);voiceRecorder.ondataavailable=e=>{if(e.data.size)voiceChunks.push(e.data);};voiceRecorder.onstop=async()=>{const blob=new Blob(voiceChunks,{type:voiceRecorder.mimeType||"audio/webm"});stream.getTracks().forEach(t=>t.stop());if(blob.size)await uploadAttachment(new File([blob],"voice-message.webm",{type:blob.type}),true);};voiceRecorder.start();$("voice-button").textContent="■";$("voice-button").classList.add("recording");}
+    try{const stream=await navigator.mediaDevices.getUserMedia({audio:true});voiceChunks=[];voiceRecorder=new MediaRecorder(stream);voiceRecorder.ondataavailable=e=>{if(e.data.size)voiceChunks.push(e.data);const total=voiceChunks.reduce((n,c)=>n+c.size,0);if(total>48*1024){toast("Voice note reached the 48 KB no-card limit; recording stopped.");voiceRecorder.stop();$("voice-button").textContent="🎙";$("voice-button").classList.remove("recording");}};voiceRecorder.onstop=async()=>{const blob=new Blob(voiceChunks,{type:voiceRecorder.mimeType||"audio/webm"});stream.getTracks().forEach(t=>t.stop());if(blob.size&&blob.size<=48*1024)await uploadAttachment(new File([blob],"voice-message.webm",{type:blob.type}),true);};voiceRecorder.start(500);$("voice-button").textContent="■";$("voice-button").classList.add("recording");}
     catch(error){toast("Microphone permission was not granted.");}
   }
   async function pinMessage(messageId){try{await api("/conversations/"+state.active.id+"/pins",{method:"POST",body:JSON.stringify({messageId})});toast("Message pinned.");await loadPins();}catch(error){toast(error.message);}}
@@ -309,7 +309,23 @@
     try{const result=await api("/conversations",{method:"POST",body:JSON.stringify({type:"group",title:$("group-title").value,memberIds:[...state.selectedMembers]})});$("group-dialog").close();await loadConversations();openChat(result.id);}
     catch(error){toast(error.message);}
   }
-  function openProfile(){$("profile-name").value=state.user.display_name;$("profile-about").value=state.user.about||"";$("profile-dialog").showModal();}
+  
+  async function starMessage(messageId,starred){
+    try{await api("/messages/"+messageId+"/star",{method:starred?"POST":"DELETE"});const node=document.querySelector('[data-message="'+messageId+'"]');if(node){const mark=node.querySelector(".starred-mark");if(starred&&!mark){const label=document.createElement("small");label.className="starred-mark";label.textContent="★ Starred";node.append(label);}else if(!starred&&mark)mark.remove();}toast(starred?"Message starred.":"Star removed.");}
+    catch(error){toast(error.message);}
+  }
+  async function saveChatSettings(){
+    if(!state.active)return;
+    try{
+      await api("/conversations/"+state.active.id+"/settings",{method:"PATCH",body:JSON.stringify({
+        archived:$("chat-archive").checked,
+        mutedUntil:$("chat-mute").value?new Date(Date.now()+Number($("chat-mute").value)*1000).toISOString():null,
+        disappearingSeconds:Number($("chat-disappearing").value)
+      })});
+      await loadConversations();$("info-dialog").close();toast("Chat settings saved.");
+    }catch(error){toast(error.message);}
+  }
+\n  function openProfile(){$("profile-name").value=state.user.display_name;$("profile-about").value=state.user.about||"";$("profile-dialog").showModal();}
   async function saveProfile(){
     try{const data=await api("/me",{method:"PATCH",body:JSON.stringify({displayName:$("profile-name").value,about:$("profile-about").value})});state.user=data.user;$("my-name").textContent=state.user.display_name;$("me-avatar").textContent=initials(state.user.display_name);$("profile-dialog").close();toast("Profile updated.");}
     catch(error){toast(error.message);}
@@ -325,7 +341,11 @@
     $("group-search").oninput=()=>{clearTimeout(state.searchTimer);state.searchTimer=setTimeout(groupSearch,220);};
     $("group-title").oninput=()=>{$("create-group").disabled=state.selectedMembers.size===0||$("group-title").value.trim().length<2;};
     $("create-group").onclick=createGroup;$("save-profile").onclick=saveProfile;$("mobile-back").onclick=closeChat;
-    $("chat-info").onclick=()=>{if(!state.active)return;$("info-title").textContent=conversationName(state.active);$("info-description").textContent=state.active.type==="group"?"A Chatoid group conversation. "+state.active.member_count+" members.":"A private direct conversation."; $("info-dialog").showModal();};
+    $("save-chat-settings").onclick=saveChatSettings;$("chat-info").onclick=()=>{if(!state.active)return;$("info-title").textContent=conversationName(state.active);$("info-description").textContent=state.active.type==="group"?"A Chatoid group conversation. "+state.active.member_count+" members.":"A private direct conversation.";
+      $("chat-archive").checked=!!state.active.archived;
+      $("chat-mute").value=state.active.muted_until&&new Date(state.active.muted_until)>new Date()?String(Math.max(3600,Math.round((new Date(state.active.muted_until)-Date.now())/1000))):"";
+      $("chat-disappearing").value=String(state.active.disappearing_seconds||0);
+      $("info-dialog").showModal();};
     
     $("attach-button").onclick=()=>$("attachment-input").click();$("attachment-input").onchange=uploadSelectedFiles;$("voice-button").onclick=toggleVoiceRecording;
     $("notification-toggle").onclick=openNotifications;$("notifications-read").onclick=async()=>{await api("/notifications/read",{method:"POST"});$("notification-badge").classList.add("hidden");$("notifications-dialog").close();};$("notifications-enable").onclick=async()=>{if("Notification" in window){const permission=await Notification.requestPermission();toast(permission==="granted"?"Browser notifications enabled.":"Notification permission not granted.");}};$("pins-toggle").onclick=async()=>{await loadPins();$("pins-dialog").showModal();};$("group-manage-toggle").onclick=openGroupManagement;$("save-group-details").onclick=saveGroupDetails;
